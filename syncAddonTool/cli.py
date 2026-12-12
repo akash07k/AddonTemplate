@@ -29,35 +29,35 @@ def buildArgParser() -> argparse.ArgumentParser:
 	parser: argparse.ArgumentParser = argparse.ArgumentParser(
 		description="Non-destructive industrial update tool for NVDA Add-ons.",
 	)
-	parser.add_argument(
+	_ = parser.add_argument(
 		"-ad",
 		"--addon-dir",
 		dest="addonDir",
 		default=None,
 		help="Path to the root directory of the add-on to update (defaults to current directory).",
 	)
-	parser.add_argument(
+	_ = parser.add_argument(
 		"-td",
 		"--template-dir",
 		dest="templateDir",
 		default=None,
 		help="Path to a local directory containing the NVDA AddonTemplate to use instead of fetching it via Git.",
 	)
-	parser.add_argument(
+	_ = parser.add_argument(
 		"-dr",
 		"--dry-run",
 		dest="dryRun",
 		action="store_true",
 		help="Simulate execution without modifying any files.",
 	)
-	parser.add_argument(
+	_ = parser.add_argument(
 		"-s",
 		"--skip-backup",
 		dest="skipBackup",
 		action="store_true",
 		help="Disable safety automatic project backup.",
 	)
-	parser.add_argument(
+	_ = parser.add_argument(
 		"-v",
 		"--verbose",
 		dest="verbose",
@@ -98,7 +98,7 @@ def main() -> None:
 	if not os.path.exists(oldBuildvarsPath):
 		logger.error("'%s' does not appear to be a valid NVDA Add-on (missing buildVars.py).", addonDir)
 		if sys.stdin.isatty():
-			input("\nPress Enter to exit...")
+			_ = input("\nPress Enter to exit...")
 		sys.exit(1)
 
 	logger.info("Phase 1: Analyzing existing project structure and metadata...")
@@ -119,7 +119,7 @@ def main() -> None:
 		backupDirPath: str = f"{addonDir}_bak_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
 		logger.info("Creating safety automatic backup in: %s...", os.path.basename(backupDirPath))
 		try:
-			shutil.copytree(
+			_ = shutil.copytree(
 				addonDir,
 				backupDirPath,
 				ignore=shutil.ignore_patterns(".git", "__pycache__", ".venv", "*_bak_*"),
@@ -128,7 +128,7 @@ def main() -> None:
 		except Exception as exceptionObj:
 			logger.error("Critical: Backup failed (%s). Aborting update.", exceptionObj)
 			if sys.stdin.isatty():
-				input("\nPress Enter to exit...")
+				_ = input("\nPress Enter to exit...")
 			sys.exit(1)
 
 	if parsedArgs.templateDir:
@@ -136,10 +136,10 @@ def main() -> None:
 		logger.info("Phase 3: Using local template directory: %s", templatePath)
 		if not os.path.exists(os.path.join(templatePath, "buildVars.py")):
 			logger.error(
-				"Provided template directory does not appear to be a valid NVDA AddonTemplate (missing buildVars.py)."
+				"Provided template directory does not appear to be a valid NVDA AddonTemplate (missing buildVars.py).",
 			)
 			if sys.stdin.isatty():
-				input("\nPress Enter to exit...")
+				_ = input("\nPress Enter to exit...")
 			sys.exit(1)
 		syncSuccess: bool = runSynchronization(templatePath, addonDir, parsedArgs.dryRun)
 	else:
@@ -149,7 +149,7 @@ def main() -> None:
 			templateUrlText: str = "https://github.com/nvaccess/AddonTemplate.git"
 
 			try:
-				subprocess.run(
+				_ = subprocess.run(
 					["git", "clone", "--depth", "1", templateUrlText, tempDir],
 					check=True,
 					stdout=subprocess.DEVNULL,
@@ -161,7 +161,7 @@ def main() -> None:
 				if isinstance(exceptionObj, subprocess.CalledProcessError) and exceptionObj.stderr:
 					logger.error("Details: %s", exceptionObj.stderr.decode("utf-8", errors="ignore"))
 				if sys.stdin.isatty():
-					input("\nPress Enter to exit...")
+					_ = input("\nPress Enter to exit...")
 				sys.exit(1)
 
 			syncSuccess = runSynchronization(tempDir, addonDir, parsedArgs.dryRun)
@@ -169,7 +169,7 @@ def main() -> None:
 	if not syncSuccess:
 		logger.error("Update process completed with errors. Check logs above.")
 		if sys.stdin.isatty():
-			input("\nPress Enter to exit...")
+			_ = input("\nPress Enter to exit...")
 		sys.exit(1)
 
 	if not parsedArgs.dryRun:

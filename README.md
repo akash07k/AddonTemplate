@@ -59,7 +59,7 @@ The provided GitHub Actions workflow (`.github/workflows/build_addon.yml`) also 
 
 You need the following software to use this code for your NVDA add-on development and packaging:
 
-* a Python distribution (3.13 64-bit or later is recommended). Check the [Python Website](https://www.python.org) for Windows Installers.
+* a Python 3.15 distribution (64-bit is recommended). Check the [Python Website](https://www.python.org) for Windows Installers.
 * Scons - [Website](https://www.scons.org/) - version 4.10.1 or later. You can install it via PIP.
 * GNU Gettext tools (recommended).
 Needed if you want to have localization support for your add-on.
@@ -173,7 +173,7 @@ If not, leave the dictionary empty.
 
 ### To manage documentation files for your addon:
 
-1. Create a `readme.md` file for your add-on and copy it to the first created folder, where you copied `buildVars.py`. You can also copy `style.css` to improve the presentation of HTML documents.
+1. Create a `README.md` file for your add-on and copy it to the first created folder, where you copied `buildVars.py`. The legacy name `readme.md` is also supported. You can also copy `style.css` to improve the presentation of HTML documents.
 2. Documentation files (named `readme.md`) must be placed into `addon\doc\<lang>/`.
 
 ### To package the add-on for distribution:

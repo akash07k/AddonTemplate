@@ -5,6 +5,7 @@
 """Unit test suite for syncAddonTool package."""
 
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -22,18 +23,16 @@ FIXTURES_DIR: Path = Path(__file__).parent / "fixtures"
 
 
 def load_tests(
-	loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None
+	loader: unittest.TestLoader,
+	tests: unittest.TestSuite,
+	pattern: str | None,
 ) -> unittest.TestSuite:
 	"""Protocol function to override default unittest test loading order.
 
 	Enforces test execution in source code definition order using class dict insertion order.
 	"""
-	orderIndex: dict[str, int] = {
-		name: i for i, name in enumerate(TestSyncAddonTool.__dict__)
-	}
-	loader.sortTestMethodsUsing = (
-		lambda a, b: orderIndex.get(a, 999) - orderIndex.get(b, 999)
-	)
+	orderIndex: dict[str, int] = {name: i for i, name in enumerate(TestSyncAddonTool.__dict__)}
+	loader.sortTestMethodsUsing = lambda a, b: orderIndex.get(a, 999) - orderIndex.get(b, 999)
 	return loader.loadTestsFromTestCase(TestSyncAddonTool)
 
 
@@ -48,17 +47,19 @@ class TestSyncAddonTool(unittest.TestCase):
 
 			# 1. Load legacy and template buildVars fixtures
 			legacyFixture: Path = FIXTURES_DIR / "legacyBuildVars.py"
-			projBvPath.write_text(legacyFixture.read_text(encoding="utf-8"), encoding="utf-8")
+			_ = projBvPath.write_text(legacyFixture.read_text(encoding="utf-8"), encoding="utf-8")
 
 			templateFixture: Path = FIXTURES_DIR / "templateBuildVars.py"
-			tplBvPath.write_text(templateFixture.read_text(encoding="utf-8"), encoding="utf-8")
+			_ = tplBvPath.write_text(templateFixture.read_text(encoding="utf-8"), encoding="utf-8")
 
 			# 2. Extract metadata and merge template into project file
-			metadata: dict
-			globalVars: dict
 			metadata, globalVars = extractBuildvarsMetadata(projBvPath)
 			status: str = mergeBuildvarsFile(
-				projBvPath, tplBvPath, metadata, globalVars, dryRun=False
+				projBvPath,
+				tplBvPath,
+				metadata,
+				globalVars,
+				dryRun=False,
 			)
 
 			self.assertEqual(status, "merged & structured (AST verified)")
@@ -85,7 +86,7 @@ class TestSyncAddonTool(unittest.TestCase):
 
 		# Create template .addonmergeignore
 		templateIgnore: Path = templateDir / ".addonmergeignore"
-		templateIgnore.write_text("*.tmp\nbuild/\n", encoding="utf-8")
+		_ = templateIgnore.write_text("*.tmp\nbuild/\n", encoding="utf-8")
 
 		addonIgnore: Path = addonDir / ".addonmergeignore"
 
@@ -99,7 +100,7 @@ class TestSyncAddonTool(unittest.TestCase):
 		self.assertEqual(addonIgnore.read_text(encoding="utf-8"), "*.tmp\nbuild/\n")
 
 		# Case 3: Existing file should NOT be overwritten by template
-		addonIgnore.write_text("customRule/\n", encoding="utf-8")
+		_ = addonIgnore.write_text("customRule/\n", encoding="utf-8")
 		setupAddonMergeIgnore(tempDir=templateDir, addonDir=addonDir, dryRun=False)
 		self.assertEqual(addonIgnore.read_text(encoding="utf-8"), "customRule/\n")
 
@@ -121,23 +122,27 @@ class TestSyncAddonTool(unittest.TestCase):
 
 		# 2. Populate template and addon files
 		normalFileTemplate: Path = templateDir / "normalFile.txt"
-		normalFileTemplate.write_text("Template content", encoding="utf-8")
+		_ = normalFileTemplate.write_text("Template content", encoding="utf-8")
 
 		ignoredFileTemplate: Path = templateDir / "ignoredFile.txt"
-		ignoredFileTemplate.write_text("Template ignored content", encoding="utf-8")
+		_ = ignoredFileTemplate.write_text("Template ignored content", encoding="utf-8")
 
 		ignoredFileAddon: Path = addonDir / "ignoredFile.txt"
-		ignoredFileAddon.write_text("Original addon content", encoding="utf-8")
+		_ = ignoredFileAddon.write_text("Original addon content", encoding="utf-8")
+		protectedDirectory: Path = templateDir / "nested" / "protected"
+		protectedDirectory.mkdir(parents=True)
+		_ = (protectedDirectory / "file.txt").write_text("Template content", encoding="utf-8")
 
 		# 3. Create .addonmergeignore file in the addon directory
 		ignoreFile: Path = addonDir / ".addonmergeignore"
-		ignoreFile.write_text("ignoredFile.txt\n", encoding="utf-8")
+		_ = ignoreFile.write_text(
+			"ignoredFile.txt\nnested/protected/\nbuildVars.py\npyproject.toml\n", encoding="utf-8"
+		)
+		_ = (addonDir / "buildVars.py").write_text("addon_info = {}\n", encoding="utf-8")
 
 		# 4. Execute synchronization with correct arguments
-		runSynchronization(
-			tempDir=templateDir,
-			addonDir=addonDir,
-			dryRun=False,
+		self.assertTrue(
+			runSynchronization(tempDir=str(templateDir), addonDir=str(addonDir), dryRun=False),
 		)
 
 		# 5. Assertions
@@ -150,6 +155,48 @@ class TestSyncAddonTool(unittest.TestCase):
 			ignoredFileAddon.read_text(encoding="utf-8"),
 			"Original addon content",
 		)
+		self.assertFalse((addonDir / "nested" / "protected" / "file.txt").exists())
+
+	def testAddonMergeIgnoreOrderedExceptions(self) -> None:
+		"""Allow exceptions within custom exclusions without overriding built-in protections."""
+		for dryRun in (False, True):
+			with self.subTest(dryRun=dryRun), tempfile.TemporaryDirectory() as tempDir:
+				root: Path = Path(tempDir)
+				addonDir: Path = root / "addonProject"
+				templateDir: Path = root / "template"
+				addonDir.mkdir()
+				templateDir.mkdir()
+				relativePaths: list[str] = [
+					"work/keep.txt",
+					"work/skip.txt",
+					"work/deep/rescue.txt",
+					"work/deep/blocked.txt",
+					"addon/keep.txt",
+					"readme.md",
+					".github/workflows/tests.yml",
+				]
+				for relativePath in relativePaths:
+					for directory, content in ((addonDir, "original"), (templateDir, "template")):
+						path: Path = directory / relativePath
+						path.parent.mkdir(parents=True, exist_ok=True)
+						_ = path.write_text(content, encoding="utf-8")
+				_ = (addonDir / "buildVars.py").write_text("addon_info = {}\n", encoding="utf-8")
+				_ = (addonDir / ".addonmergeignore").write_text(
+					"work/\n!WORK/KEEP.TXT\n!work/deep/\nwork/deep/*.txt\n"
+					+ "!work/deep/rescue.txt\n!addon/\n!addon/keep.txt\n!readme.md\n"
+					+ "!.github/workflows/tests.yml\n"
+					+ "buildVars.py\npyproject.toml\n",
+					encoding="utf-8",
+				)
+
+				self.assertTrue(runSynchronization(str(templateDir), str(addonDir), dryRun))
+				for relativePath in relativePaths:
+					expected: str = (
+						"template"
+						if not dryRun and relativePath in ("work/keep.txt", "work/deep/rescue.txt")
+						else "original"
+					)
+					self.assertEqual((addonDir / relativePath).read_text(encoding="utf-8"), expected)
 
 	def testMergeBuildvarsAutoImportsOs(self) -> None:
 		"""Ensure 'import os' is automatically added if merged buildVars uses the os module."""
@@ -158,21 +205,18 @@ class TestSyncAddonTool(unittest.TestCase):
 			tplBvPath: Path = Path(tempDir) / "template_buildVars.py"
 
 			# Legacy buildVars using os module without import in template
-			projBvPath.write_text(
-				'import os\n'
-				'pythonSources = [os.path.join("addon", "*.py")]\n',
+			_ = projBvPath.write_text(
+				"import os\n" + 'pythonSources = [os.path.join("addon", "*.py")]\n',
 				encoding="utf-8",
 			)
 
-			tplBvPath.write_text(
-				'pythonSources: list[str] = []\n',
+			_ = tplBvPath.write_text(
+				"pythonSources: list[str] = []\n",
 				encoding="utf-8",
 			)
 
-			metadata: dict
-			globalVars: dict
 			metadata, globalVars = extractBuildvarsMetadata(projBvPath)
-			mergeBuildvarsFile(projBvPath, tplBvPath, metadata, globalVars, dryRun=False)
+			_ = mergeBuildvarsFile(projBvPath, tplBvPath, metadata, globalVars, dryRun=False)
 
 			content: str = projBvPath.read_text(encoding="utf-8")
 			self.assertTrue(content.startswith("import os\n"))
@@ -184,20 +228,18 @@ class TestSyncAddonTool(unittest.TestCase):
 			tplBvPath: Path = Path(tempDir) / "template_buildVars.py"
 
 			# Legacy buildVars using glob function without import in template
-			projBvPath.write_text(
+			_ = projBvPath.write_text(
 				'pythonSources = glob("*.py")\n',
 				encoding="utf-8",
 			)
 
-			tplBvPath.write_text(
-				'pythonSources: list[str] = []\n',
+			_ = tplBvPath.write_text(
+				"pythonSources: list[str] = []\n",
 				encoding="utf-8",
 			)
 
-			metadata: dict
-			globalVars: dict
 			metadata, globalVars = extractBuildvarsMetadata(projBvPath)
-			mergeBuildvarsFile(projBvPath, tplBvPath, metadata, globalVars, dryRun=False)
+			_ = mergeBuildvarsFile(projBvPath, tplBvPath, metadata, globalVars, dryRun=False)
 
 			content: str = projBvPath.read_text(encoding="utf-8")
 			self.assertIn("from glob import glob", content)
@@ -229,7 +271,7 @@ class TestSyncAddonTool(unittest.TestCase):
 	def testFormatAuthorList(self) -> None:
 		"""Ensure raw author string parsing produces a formatted tomlkit array."""
 		rawAuthors: str = "John Doe <john@example.com>, Jane Smith"
-		authorsArray: list = formatAuthorList(rawAuthors)
+		authorsArray = formatAuthorList(rawAuthors)
 
 		self.assertEqual(len(authorsArray), 2)
 		self.assertEqual(authorsArray[0]["name"], "John Doe")
@@ -256,36 +298,67 @@ class TestSyncAddonTool(unittest.TestCase):
 		# Check that new template dependency is added
 		self.assertIn("pytest", merged)
 
+	def testCreatePyprojectUsesExistingReadmeCase(self) -> None:
+		for readmeName, existingProject in (
+			("README.md", False),
+			("readme.md", False),
+			("README.md", True),
+			("readme.md", True),
+		):
+			with (
+				self.subTest(readmeName=readmeName, existingProject=existingProject),
+				tempfile.TemporaryDirectory() as tempDir,
+			):
+				root = Path(tempDir)
+				template = root / "template.toml"
+				project = root / "pyproject.toml"
+				_ = template.write_text(
+					'[project]\nname = "template"\nreadme = "README.md"\n', encoding="utf-8"
+				)
+				_ = (root / readmeName).write_text("# Add-on\n", encoding="utf-8")
+				if existingProject:
+					_ = project.write_text('[project]\nname = "addon"\n', encoding="utf-8")
+
+				self.assertEqual(
+					mergePyprojectToml(project, template, metadataDict={}),
+					"merged intelligently (tomlkit)" if existingProject else "created from template",
+				)
+				data = tomllib.loads(project.read_text(encoding="utf-8"))
+				self.assertEqual(data["project"]["readme"], readmeName)
+
 	def testMergePyprojectTomlIntelligent(self) -> None:
 		"""Ensure pyproject.toml is intelligently merged without duplicating dependencies."""
 		with tempfile.TemporaryDirectory() as tempDir:
 			projToml: Path = Path(tempDir) / "pyproject.toml"
 			tplToml: Path = Path(tempDir) / "template_pyproject.toml"
 
-			projToml.write_text(
-				'[project]\n'
-				'name = "myAddon"\n'
-				'dependencies = ["requests>=2.0.0", "pyright>=1.0.0"]\n',
+			_ = projToml.write_text(
+				"[project]\n"
+				+ 'name = "myAddon"\n'
+				+ 'dependencies = ["requests>=2.0.0", "pyright>=1.0.0"]\n',
 				encoding="utf-8",
 			)
 
-			tplToml.write_text(
-				'[project]\n'
-				'name = "addonTemplate"\n'
-				'dependencies = ["pyright>=2.0.0", "ruff"]\n'
-				'[dependency-groups]\n'
-				'dev = ["pytest"]\n',
+			_ = tplToml.write_text(
+				"[project]\n"
+				+ 'name = "addonTemplate"\n'
+				+ 'dependencies = ["pyright>=2.0.0", "ruff"]\n'
+				+ "[dependency-groups]\n"
+				+ 'dev = ["pytest"]\n',
 				encoding="utf-8",
 			)
 
 			status: str = mergePyprojectToml(
-				projToml, tplToml, metadataDict={}, dryRun=False
+				projToml,
+				tplToml,
+				metadataDict={},
+				dryRun=False,
 			)
 			self.assertEqual(status, "merged intelligently (tomlkit)")
 
 			content: str = projToml.read_text(encoding="utf-8")
 			self.assertIn('name = "myAddon"', content)
-			self.assertIn('requests>=2.0.0', content)
+			self.assertIn("requests>=2.0.0", content)
 
 	def testMergePyprojectTomlPreservesHigherUserVersions(self) -> None:
 		"""Ensure user dependencies with higher versions than template are preserved during merge."""
@@ -294,13 +367,16 @@ class TestSyncAddonTool(unittest.TestCase):
 			tplToml: Path = Path(tempDir) / "template_pyproject.toml"
 
 			userFixture: Path = FIXTURES_DIR / "userPyproject.toml"
-			projToml.write_text(userFixture.read_text(encoding="utf-8"), encoding="utf-8")
+			_ = projToml.write_text(userFixture.read_text(encoding="utf-8"), encoding="utf-8")
 
 			templateFixture: Path = FIXTURES_DIR / "templatePyproject.toml"
-			tplToml.write_text(templateFixture.read_text(encoding="utf-8"), encoding="utf-8")
+			_ = tplToml.write_text(templateFixture.read_text(encoding="utf-8"), encoding="utf-8")
 
 			status: str = mergePyprojectToml(
-				projToml, tplToml, metadataDict={}, dryRun=False
+				projToml,
+				tplToml,
+				metadataDict={},
+				dryRun=False,
 			)
 			self.assertEqual(status, "merged intelligently (tomlkit)")
 
@@ -325,13 +401,16 @@ class TestSyncAddonTool(unittest.TestCase):
 			tplToml: Path = Path(tempDir) / "template_pyproject.toml"
 
 			userFixture: Path = FIXTURES_DIR / "userPyproject.toml"
-			projToml.write_text(userFixture.read_text(encoding="utf-8"), encoding="utf-8")
+			_ = projToml.write_text(userFixture.read_text(encoding="utf-8"), encoding="utf-8")
 
 			templateFixture: Path = FIXTURES_DIR / "templatePyproject.toml"
-			tplToml.write_text(templateFixture.read_text(encoding="utf-8"), encoding="utf-8")
+			_ = tplToml.write_text(templateFixture.read_text(encoding="utf-8"), encoding="utf-8")
 
 			status: str = mergePyprojectToml(
-				projToml, tplToml, metadataDict={}, dryRun=False
+				projToml,
+				tplToml,
+				metadataDict={},
+				dryRun=False,
 			)
 			self.assertEqual(status, "merged intelligently (tomlkit)")
 
@@ -351,4 +430,4 @@ class TestSyncAddonTool(unittest.TestCase):
 
 
 if __name__ == "__main__":
-	unittest.main()
+	_ = unittest.main()

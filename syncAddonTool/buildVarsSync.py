@@ -78,23 +78,31 @@ def extractBuildvarsMetadata(filePath: str | Path) -> tuple[dict[str, Any], dict
 			if varNameText == "addon_info":
 				if isinstance(astNodeItem.value, ast.Dict):
 					metadataDict.update(parseAstDict(astNodeItem.value))
-				elif isinstance(astNodeItem.value, ast.Call) and getattr(astNodeItem.value.func, "id", None) == "AddonInfo":
+				elif (
+					isinstance(astNodeItem.value, ast.Call)
+					and getattr(astNodeItem.value.func, "id", None) == "AddonInfo"
+				):
 					metadataDict.update(parseAstKeywords(astNodeItem.value.keywords))
 			elif varNameText in topLevelVarsSet:
 				# Preserve raw source segment to maintain original quote formatting
-				rawSegmentText: str | None = ast.get_source_segment(tplContentText if 'tplContentText' in locals() else f.read(), astNodeItem.value) if False else None
-				# Note: Read source directly or fallback to ast.unparse
-				sourceSegmentText: str = ast.get_source_segment(fileRootPath.read_text(encoding="utf-8"), astNodeItem.value) or ast.unparse(astNodeItem.value)
+				sourceSegmentText: str = ast.get_source_segment(
+					fileRootPath.read_text(encoding="utf-8"), astNodeItem.value
+				) or ast.unparse(astNodeItem.value)
 				globalVarsDict[varNameText] = (astNodeItem.value, sourceSegmentText)
 		elif isinstance(astNodeItem, ast.AnnAssign):
 			if isinstance(astNodeItem.target, ast.Name) and astNodeItem.target.id == "addon_info":
 				if isinstance(astNodeItem.value, ast.Dict):
 					metadataDict.update(parseAstDict(astNodeItem.value))
-				elif isinstance(astNodeItem.value, ast.Call) and getattr(astNodeItem.value.func, "id", None) == "AddonInfo":
+				elif (
+					isinstance(astNodeItem.value, ast.Call)
+					and getattr(astNodeItem.value.func, "id", None) == "AddonInfo"
+				):
 					metadataDict.update(parseAstKeywords(astNodeItem.value.keywords))
 			elif isinstance(astNodeItem.target, ast.Name) and astNodeItem.target.id in topLevelVarsSet:
 				if astNodeItem.value is not None:
-					sourceSegmentText = ast.get_source_segment(fileRootPath.read_text(encoding="utf-8"), astNodeItem.value) or ast.unparse(astNodeItem.value)
+					sourceSegmentText = ast.get_source_segment(
+						fileRootPath.read_text(encoding="utf-8"), astNodeItem.value
+					) or ast.unparse(astNodeItem.value)
 					globalVarsDict[astNodeItem.target.id] = (astNodeItem.value, sourceSegmentText)
 
 	return metadataDict, globalVarsDict
@@ -147,17 +155,22 @@ def mergeBuildvarsFile(
 					formattedValueText: str
 					if valueVal is None:
 						formattedValueText = "None"
-					elif (
-						isinstance(kwItem.value, ast.Constant)
-						or (isinstance(kwItem.value, ast.Call) and getattr(kwItem.value.func, "id", None) == "_")
+					elif isinstance(kwItem.value, ast.Constant) or (
+						isinstance(kwItem.value, ast.Call) and getattr(kwItem.value.func, "id", None) == "_"
 					):
 						# Handle direct literal values (strings, numbers, booleans)
-						isTranslatable: bool = keyName in ["addon_summary", "addon_description", "addon_changelog"]
-						
+						isTranslatable: bool = keyName in [
+							"addon_summary",
+							"addon_description",
+							"addon_changelog",
+						]
+
 						rawSourceText: str = ast.get_source_segment(tplContentText, kwItem.value) or ""
 						cleanedSourceText: str = rawSourceText.strip()
-						useDoubleQuotesBool: bool = cleanedSourceText.startswith('"') or cleanedSourceText.startswith('_("')
-						
+						useDoubleQuotesBool: bool = cleanedSourceText.startswith(
+							'"'
+						) or cleanedSourceText.startswith('_("')
+
 						formattedValueText = formatStringLiteral(
 							str(valueVal),
 							useDoubleQuotes=useDoubleQuotesBool,
@@ -165,11 +178,15 @@ def mergeBuildvarsFile(
 						)
 					else:
 						# Preserve non-literal expressions (e.g. variables or function calls) without forcing quotes
-						formattedValueText = ast.get_source_segment(tplContentText, kwItem.value) or ast.unparse(kwItem.value)
+						formattedValueText = ast.get_source_segment(
+							tplContentText, kwItem.value
+						) or ast.unparse(kwItem.value)
 
 					if kwItem.end_lineno is not None:
 						lineContentText: str = templateLineList[kwItem.lineno - 1]
-						indentText: str = lineContentText[: len(lineContentText) - len(lineContentText.lstrip())]
+						indentText: str = lineContentText[
+							: len(lineContentText) - len(lineContentText.lstrip())
+						]
 						replacementMap[(kwItem.lineno - 1, kwItem.end_lineno)] = (
 							f"{indentText}{keyName}={formattedValueText},\n"
 						)
@@ -216,7 +233,9 @@ def mergeBuildvarsFile(
 			templateLineList.insert(0, "import os\n")
 
 	if requiresGlobImport:
-		hasGlobImport: bool = any("from glob import glob" in line or "import glob" in line for line in templateLineList[:15])
+		hasGlobImport: bool = any(
+			"from glob import glob" in line or "import glob" in line for line in templateLineList[:15]
+		)
 		if not hasGlobImport:
 			# Insert glob import right after os import or at the top
 			insertIndex: int = 1 if any("import os" in line for line in templateLineList[:2]) else 0

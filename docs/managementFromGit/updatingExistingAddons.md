@@ -104,7 +104,7 @@ The tool automatically supports updating two types of legacy add-ons:
 Before running the tool, ensure your system meets the following requirements:
 
 - **Python**:
-  Version **3.13** or newer must be installed (matching the template's required Python version).
+  Version **3.15** must be installed (matching the template's required Python version).
 
 - **Git**:
   Git must be installed and available in your system `PATH`.
@@ -119,9 +119,9 @@ Before running the tool, ensure your system meets the following requirements:
   - **Permanent Global Installation:**
     If you prefer to make `tomlkit` permanently available inside `uv`'s managed Python environment, run the following command:
     ```sh
-    uv pip install --python 3.13 tomlkit
+    uv pip install --python 3.15 tomlkit
     ```
-    This command installs `tomlkit` directly into the `site-packages` directory of `uv`'s central Python 3.13 installation.
+    This command installs `tomlkit` directly into the `site-packages` directory of `uv`'s central Python 3.15 installation.
     Once installed globally, you can execute the tool using `uv run --no-project python syncAddonTool` without needing to append `--with tomlkit` to every command.
 
 > **Important:**
@@ -223,7 +223,10 @@ This architectural design allows developers to cleanly decouple their project-sp
 To declare custom exceptions, create a plain text file named `.addonmergeignore` and place it directly **at the root of your target add-on repository**.
 
 - Inside this file, list the exact relative paths, sub-folder paths, or pattern rules of the files or folders you want the tool to skip during synchronization.
-- Patterns are matched using standard `fnmatch` rules (with support for `!` prefix to unprotect specific sub-paths).
+- Patterns are matched case-insensitively using `fnmatch` rules.
+- Rules are evaluated in order: prefix a rule with `!` to unprotect a path matched by an earlier custom rule.
+  Exceptions may name files inside protected directories.
+  Built-in protected paths cannot be unprotected by custom rules.
 - You can write one pattern per line.
 Empty lines and lines starting with `#` are automatically treated as comments and ignored.
 

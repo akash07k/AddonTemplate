@@ -21,4 +21,4 @@
 <!-- Describe the manual or automated testing performed for this change. (Note: standard linting, formatting, and unit tests are automated via CI/CD) -->
 
 ## Documentation:
-- [ ] Updated `readme.md` or developer documentation (if applicable).
+- [ ] Updated `README.md` or developer documentation (if applicable).

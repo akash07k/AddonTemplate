@@ -55,10 +55,10 @@ class TestSyncAddonToolE2E(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as tempDir:
 			tempPath: Path = Path(tempDir)
 			addonPath: Path = tempPath / "clipContentsDesigner"
-			shutil.copytree(addonFixture, addonPath)
+			_ = shutil.copytree(addonFixture, addonPath)
 
 			# Embed syncAddonTool package inside the addon directory to allow standalone execution without -ad
-			shutil.copytree(toolPackageSrc, addonPath / "syncAddonTool", dirs_exist_ok=True)
+			_ = shutil.copytree(toolPackageSrc, addonPath / "syncAddonTool", dirs_exist_ok=True)
 
 			result: subprocess.CompletedProcess[str] = subprocess.run(
 				[
@@ -99,7 +99,7 @@ class TestSyncAddonToolE2E(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as tempDir:
 			tempPath: Path = Path(tempDir)
 			addonPath: Path = tempPath / "clipContentsDesigner"
-			shutil.copytree(addonFixture, addonPath)
+			_ = shutil.copytree(addonFixture, addonPath)
 
 			result: subprocess.CompletedProcess[str] = subprocess.run(
 				[
@@ -142,8 +142,8 @@ class TestSyncAddonToolE2E(unittest.TestCase):
 			tempPath: Path = Path(tempDir)
 			addonPath: Path = tempPath / "clipContentsDesigner"
 			templatePath: Path = tempPath / "localTemplate"
-			shutil.copytree(addonFixture, addonPath)
-			shutil.copytree(templateFixture, templatePath)
+			_ = shutil.copytree(addonFixture, addonPath)
+			_ = shutil.copytree(templateFixture, templatePath)
 
 			result: subprocess.CompletedProcess[str] = subprocess.run(
 				[
@@ -178,7 +178,7 @@ class TestSyncAddonToolE2E(unittest.TestCase):
 				with tempfile.TemporaryDirectory() as tempDir:
 					tempPath: Path = Path(tempDir)
 					addonPath: Path = tempPath / "clipContentsDesigner"
-					shutil.copytree(addonFixture, addonPath)
+					_ = shutil.copytree(addonFixture, addonPath)
 
 					result: subprocess.CompletedProcess[str] = subprocess.run(
 						[
@@ -216,8 +216,8 @@ class TestSyncAddonToolE2E(unittest.TestCase):
 					tempPath: Path = Path(tempDir)
 					addonPath: Path = tempPath / "clipContentsDesigner"
 					templatePath: Path = tempPath / "localTemplate"
-					shutil.copytree(addonFixture, addonPath)
-					shutil.copytree(templateFixture, templatePath)
+					_ = shutil.copytree(addonFixture, addonPath)
+					_ = shutil.copytree(templateFixture, templatePath)
 
 					result: subprocess.CompletedProcess[str] = subprocess.run(
 						[
@@ -241,7 +241,9 @@ class TestSyncAddonToolE2E(unittest.TestCase):
 					)
 					self.assertEqual(result.returncode, 0)
 					backups: list[Path] = list(addonPath.parent.glob("*_bak_*"))
-					self.assertEqual(len(backups), 0, f"Expected no backup directory when {skipBackupFlag} is passed")
+					self.assertEqual(
+						len(backups), 0, f"Expected no backup directory when {skipBackupFlag} is passed"
+					)
 
 	def test_verbose_logging_flag_v(self) -> None:
 		"""Ensure both --verbose and short flag -v enable detailed debug logging in console output."""
@@ -255,7 +257,7 @@ class TestSyncAddonToolE2E(unittest.TestCase):
 				with tempfile.TemporaryDirectory() as tempDir:
 					tempPath: Path = Path(tempDir)
 					addonPath: Path = tempPath / "clipContentsDesigner"
-					shutil.copytree(addonFixture, addonPath)
+					_ = shutil.copytree(addonFixture, addonPath)
 
 					result: subprocess.CompletedProcess[str] = subprocess.run(
 						[
@@ -291,8 +293,8 @@ class TestSyncAddonToolE2E(unittest.TestCase):
 			tempPath: Path = Path(tempDir)
 			addonPath: Path = tempPath / "dayOfTheWeek"
 			templatePath: Path = tempPath / "localTemplate"
-			shutil.copytree(legacyFixture, addonPath)
-			shutil.copytree(templateFixture, templatePath)
+			_ = shutil.copytree(legacyFixture, addonPath)
+			_ = shutil.copytree(templateFixture, templatePath)
 
 			result: subprocess.CompletedProcess[str] = subprocess.run(
 				[
@@ -336,8 +338,8 @@ class TestSyncAddonToolE2E(unittest.TestCase):
 			tempPath: Path = Path(tempDir)
 			addonPath: Path = tempPath / "placeMarkers"
 			templatePath: Path = tempPath / "localTemplate"
-			shutil.copytree(modernFixture, addonPath)
-			shutil.copytree(templateFixture, templatePath)
+			_ = shutil.copytree(modernFixture, addonPath)
+			_ = shutil.copytree(templateFixture, templatePath)
 
 			result: subprocess.CompletedProcess[str] = subprocess.run(
 				[
@@ -405,4 +407,4 @@ class TestSyncAddonToolE2E(unittest.TestCase):
 
 
 if __name__ == "__main__":
-	unittest.main()
+	_ = unittest.main()

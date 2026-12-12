@@ -4,14 +4,15 @@
 
 """General string, formatting, and structural data helpers."""
 
-from collections.abc import MutableSequence
+from collections.abc import MutableMapping, MutableSequence
 import re
-from typing import Any
+from typing import Any, cast
 
 import tomlkit
+from tomlkit.items import Array, InlineTable
 
 
-def formatAuthorList(rawAuthorsText: str) -> tomlkit.items.Array:
+def formatAuthorList(rawAuthorsText: str) -> Array:
 	"""Convert a comma-separated string of authors into a tomlkit multiline array.
 
 	Omits empty 'email' fields to prevent validation errors during 'uv run scons'
@@ -20,8 +21,9 @@ def formatAuthorList(rawAuthorsText: str) -> tomlkit.items.Array:
 	:param rawAuthorsText: The raw authors string (e.g., "Author Name <email@example.com>, Another").
 	:return: A tomlkit.items.Array object containing inline tables.
 	"""
-	authorsArray: tomlkit.items.Array = tomlkit.array()
-	authorsArray.multiline(True)
+	authorsArray: Array = tomlkit.array()
+	_ = authorsArray.multiline(True)
+	authorItems = cast(MutableSequence[Any], authorsArray)
 
 	authorParts: list[str] = [p.strip() for p in rawAuthorsText.split(",") if p.strip()]
 
@@ -31,16 +33,16 @@ def formatAuthorList(rawAuthorsText: str) -> tomlkit.items.Array:
 		if regexMatch:
 			authorName: str = regexMatch.group(1).strip()
 			authorEmail: str = regexMatch.group(2).strip()
-			authorInlineTable: tomlkit.items.InlineTable = tomlkit.inline_table()
+			authorInlineTable: InlineTable = tomlkit.inline_table()
 			authorDataDict: dict[str, str] = {"name": authorName}
 			if authorEmail:
 				authorDataDict["email"] = authorEmail
-			authorInlineTable.update(authorDataDict)
-			authorsArray.append(authorInlineTable)
+			cast(MutableMapping[str, Any], authorInlineTable).update(authorDataDict)
+			authorItems.append(authorInlineTable)
 		elif partItem:
 			authorInlineTable = tomlkit.inline_table()
-			authorInlineTable.update({"name": partItem})
-			authorsArray.append(authorInlineTable)
+			cast(MutableMapping[str, Any], authorInlineTable).update({"name": partItem})
+			authorItems.append(authorInlineTable)
 
 	return authorsArray
 
@@ -78,15 +80,14 @@ def cleanupPlaceholderAuthors(projectSectionDict: dict[str, Any]) -> None:
 	"""
 	fieldName: str
 	for fieldName in ["authors", "maintainers"]:
-		if fieldName in projectSectionDict and isinstance(projectSectionDict[fieldName], (list, MutableSequence)):
+		if fieldName in projectSectionDict and isinstance(
+			projectSectionDict[fieldName], (list, MutableSequence)
+		):
 			authorList: Any = projectSectionDict[fieldName]
 			listIndex: int
 			for listIndex in range(len(authorList) - 1, -1, -1):
 				authorItem: Any = authorList[listIndex]
 				authorName: Any = authorItem.get("name", "") if hasattr(authorItem, "get") else ""
-				if not authorName and isinstance(authorItem, dict):
-					authorName = authorItem.get("name", "")
-
 				if str(authorName).strip().lower() in ["nv access", "nvaccess"]:
 					authorList.pop(listIndex)
 

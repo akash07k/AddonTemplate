@@ -2,7 +2,7 @@
 # See https://prek.j178.dev for more information.
 #:schema https://www.schemastore.org/prek.json
 
-default_language_version = { python = "python3.13" }
+default_language_version = { python = "python3.15" }
 
 [[repos]]
 repo = "meta"
@@ -86,11 +86,10 @@ hooks = [
 
 # These hooks use the upstream repo rather than prek's builtin equivalents:
 # - check-ast and debug-statements have no builtin implementation.
-# - The builtin check-illegal-windows-names only matches files that already have illegal names,
-#   so check-hooks-apply reports it as unused on a clean repo; the upstream hook checks all files.
+# - check-illegal-windows-names uses the upstream Windows filename rules.
 [[repos]]
 repo = "https://github.com/pre-commit/pre-commit-hooks"
-rev = "v5.0.0"
+rev = "v6.0.0"
 hooks = [
   # Checks python syntax
   { id = "check-ast" },
@@ -102,7 +101,7 @@ hooks = [
 
 [[repos]]
 repo = "https://github.com/asottile/add-trailing-comma"
-rev = "v3.2.0"
+rev = "v4.0.0"
 hooks = [
   # Ruff preserves indent/new-line formatting of function arguments, list items, and similar iterables,
   # if a trailing comma is added.
@@ -113,7 +112,7 @@ hooks = [
 [[repos]]
 # Keep in sync with the pinned Ruff version in pyproject.toml.
 repo = "https://github.com/astral-sh/ruff-pre-commit"
-rev = "v0.14.5"
+rev = "v0.17.7"
 hooks = [
   {
     id = "ruff",

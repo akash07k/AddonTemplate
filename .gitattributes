@@ -1,4 +1,4 @@
-# Set default behaviour, in case users don't have core.autocrlf set.
+# Automatically detect text files and normalize them to LF.
 * text=auto
 
 # Try to ensure that po files in the repo does not include
@@ -6,3 +6,40 @@
 # Every person expected to commit po files should change their personal config file as described here:
 # https://mail.gnome.org/archives/kupfer-list/2010-June/msg00002.html
 *.po filter=cleanpo
+
+# Always use LF for shell scripts.
+*.sh text eol=lf
+
+# Always use CRLF for Windows batch files.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Always use LF for common source and configuration files.
+*.c text eol=lf
+*.h text eol=lf
+*.cpp text eol=lf
+*.hpp text eol=lf
+*.js text eol=lf
+*.ts text eol=lf
+*.jsx text eol=lf
+*.tsx text eol=lf
+*.py text eol=lf
+*.java text eol=lf
+*.go text eol=lf
+*.rs text eol=lf
+*.json text eol=lf
+*.xml text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+
+# Preserve binary files.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.exe binary
+*.dll binary

@@ -34,7 +34,7 @@ def setupAddonMergeIgnore(tempDir: str | Path, addonDir: str | Path, dryRun: boo
 
 	if not ignoreFilePath.exists() and templateIgnorePath.exists():
 		if not dryRun:
-			shutil.copy2(templateIgnorePath, ignoreFilePath)
+			_ = shutil.copy2(templateIgnorePath, ignoreFilePath)
 		logger.info("Bootstrapped missing .addonmergeignore from template.")
 
 
@@ -63,6 +63,7 @@ def runSynchronization(tempDir: str, addonDir: str, dryRun: bool) -> bool:
 		".ruff_cache",
 		"tests",
 	}
+	ignoreRules: list[str] = []
 
 	ignoreFilePath: str = os.path.join(addonDir, ".addonmergeignore")
 	if dryRun and not os.path.exists(ignoreFilePath):
@@ -75,12 +76,13 @@ def runSynchronization(tempDir: str, addonDir: str, dryRun: bool) -> bool:
 				for lineItem in f:
 					cleanLineText: str = lineItem.strip().replace("\\", "/").lower()
 					if cleanLineText and not cleanLineText.startswith("#"):
-						protectedElementsSet.add(cleanLineText)
+						ignoreRules.append(cleanLineText)
 		except Exception as exceptionObj:
 			logger.error("Failed to parse .addonmergeignore (%s). Aborting synchronization.", exceptionObj)
 			return False
 
 	syncReportList: list[str] = []
+	hasExceptions: bool = any(rule.startswith("!") for rule in ignoreRules)
 
 	def addReportEntry(reportEntryText: str) -> None:
 		"""Add an entry to syncReportList ensuring no duplicates exist.
@@ -91,25 +93,38 @@ def runSynchronization(tempDir: str, addonDir: str, dryRun: bool) -> bool:
 		if reportEntryText not in syncReportList:
 			syncReportList.append(reportEntryText)
 
-	def isPathProtected(relPathText: str) -> bool:
-		"""Check whether a given relative path matches any defined protection rules or wildcard patterns.
-
-		:param relPathText: Relative path string to verify.
-		:return: True if the path matches a protected element or pattern, False otherwise.
-		"""
+	def pathCandidates(relPathText: str) -> list[tuple[str, bool]]:
 		pathNormalizedText: str = relPathText.replace("\\", "/").lower()
 		isDirectory: bool = os.path.isdir(os.path.join(tempDir, relPathText))
-		patternItem: str
-		for patternItem in protectedElementsSet:
-			if patternItem.endswith("/"):
-				if not isDirectory:
-					continue
-				patternItem = patternItem.rstrip("/")
-			if pathNormalizedText == patternItem or fnmatch.fnmatch(pathNormalizedText, patternItem):
-				return True
-			if fnmatch.fnmatch(os.path.basename(pathNormalizedText), patternItem):
-				return True
-		return False
+		parts: list[str] = pathNormalizedText.split("/")
+		return [
+			("/".join(parts[:index]), index < len(parts) or isDirectory) for index in range(1, len(parts) + 1)
+		]
+
+	def matchesRule(pattern: str, candidates: list[tuple[str, bool]]) -> bool:
+		directoryOnly: bool = pattern.endswith("/")
+		pattern = pattern.rstrip("/")
+		return bool(pattern) and any(
+			(not directoryOnly or isDirectory)
+			and (fnmatch.fnmatchcase(path, pattern) or fnmatch.fnmatchcase(path.rsplit("/", 1)[-1], pattern))
+			for path, isDirectory in candidates
+		)
+
+	def isBuiltInProtected(relPathText: str) -> bool:
+		candidates: list[tuple[str, bool]] = pathCandidates(relPathText)
+		return any(matchesRule(pattern, candidates) for pattern in protectedElementsSet)
+
+	def isPathProtected(relPathText: str) -> bool:
+		"""Apply ordered custom rules without allowing them to override built-in protections."""
+		if isBuiltInProtected(relPathText):
+			return True
+		candidates: list[tuple[str, bool]] = pathCandidates(relPathText)
+		protected: bool = False
+		for rule in ignoreRules:
+			negated: bool = rule.startswith("!")
+			if matchesRule(rule[1:] if negated else rule, candidates):
+				protected = not negated
+		return protected
 
 	def inspectAndCopyDirectory(srcDirPath: str, dstDirPath: str) -> None:
 		"""Inspect directory recursively for protected elements and copy non-protected files.
@@ -128,10 +143,11 @@ def runSynchronization(tempDir: str, addonDir: str, dryRun: bool) -> bool:
 			dirNameItem: str
 			for dirNameItem in walkDirs:
 				relPathText: str = dirNameItem if relDirPath == "." else os.path.join(relDirPath, dirNameItem)
-				if isPathProtected(relPathText):
+				if isBuiltInProtected(relPathText) or (not hasExceptions and isPathProtected(relPathText)):
 					displayPathText: str = relPathText.replace("\\", "/")
 					addReportEntry(f"- **{displayPathText}/**: skipped (protected scope)")
 				else:
+					# Custom exclusions can contain exceptions deeper in the tree.
 					dirsToCopyList.append(dirNameItem)
 			walkDirs[:] = dirsToCopyList
 
@@ -149,18 +165,20 @@ def runSynchronization(tempDir: str, addonDir: str, dryRun: bool) -> bool:
 						srcFilePath: str = os.path.join(walkRoot, fileNameItem)
 						dstFilePath: str = os.path.join(targetRootPath, fileNameItem)
 						os.makedirs(os.path.dirname(dstFilePath), exist_ok=True)
-						shutil.copy2(srcFilePath, dstFilePath)
+						_ = shutil.copy2(srcFilePath, dstFilePath)
 
 	rootItemName: str
 	for rootItemName in os.listdir(tempDir):
-		if isPathProtected(rootItemName):
+		srcItemPath: str = os.path.join(tempDir, rootItemName)
+		if isBuiltInProtected(rootItemName) or (
+			(not os.path.isdir(srcItemPath) or not hasExceptions) and isPathProtected(rootItemName)
+		):
 			addReportEntry(f"- **{rootItemName}**: skipped (protected scope)")
 			continue
 
 		if rootItemName in ["buildVars.py", "pyproject.toml"]:
 			continue
 
-		srcItemPath: str = os.path.join(tempDir, rootItemName)
 		dstItemPath: str = os.path.join(addonDir, rootItemName)
 
 		try:
@@ -169,7 +187,7 @@ def runSynchronization(tempDir: str, addonDir: str, dryRun: bool) -> bool:
 				addReportEntry(f"- **{rootItemName}/**: merged safely")
 			else:
 				if not dryRun:
-					shutil.copy2(srcItemPath, dstItemPath)
+					_ = shutil.copy2(srcItemPath, dstItemPath)
 				addReportEntry(f"- **{rootItemName}**: synchronized")
 		except Exception as exceptionObj:
 			addReportEntry(f"- **{rootItemName}**: failed ({str(exceptionObj)})")

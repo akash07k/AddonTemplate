@@ -11,6 +11,7 @@ import re
 from typing import Any, cast
 
 import tomlkit
+from tomlkit.items import Array, InlineTable
 
 from .utils import (
 	cleanupPlaceholderAuthors,
@@ -50,7 +51,7 @@ def createPyprojectFromTemplate(templateFilePath: Path, metadataDict: dict[str, 
 		projectSection["description"] = metadataDict["addon_summary"]
 
 	addonUrlText: str = str(
-		metadataDict.get("addon_sourceURL") or metadataDict.get("addon_url") or ""
+		metadataDict.get("addon_sourceURL") or metadataDict.get("addon_url") or "",
 	).strip()
 	if addonUrlText:
 		if "urls" not in projectSection:
@@ -221,10 +222,10 @@ def mergeDependencyLists(
 
 
 def deepMergeDicts(
-	projDict: dict[str, Any],
-	tplDict: dict[str, Any],
+	projDict: MutableMapping[str, Any],
+	tplDict: MutableMapping[str, Any],
 	parentPath: str = "",
-) -> dict[str, Any]:
+) -> MutableMapping[str, Any]:
 	"""Recursively merge tplDict into projDict.
 
 	:param projDict: The original project dictionary to be updated.
@@ -239,9 +240,17 @@ def deepMergeDicts(
 		if dictKey in projDict:
 			projVal: Any = projDict[dictKey]
 			if isinstance(projVal, MutableMapping) and isinstance(dictValue, MutableMapping):
-				deepMergeDicts(projVal, dictValue, parentPath=fullPath)
+				_ = deepMergeDicts(
+					cast(MutableMapping[str, Any], projVal),
+					cast(MutableMapping[str, Any], dictValue),
+					parentPath=fullPath,
+				)
 			elif isinstance(projVal, MutableSequence) and isinstance(dictValue, MutableSequence):
-				projDict[dictKey] = mergeDependencyLists(list(projVal), list(dictValue), contextName=fullPath)
+				projDict[dictKey] = mergeDependencyLists(
+					list(cast(MutableSequence[Any], projVal)),
+					list(cast(MutableSequence[Any], dictValue)),
+					contextName=fullPath,
+				)
 			else:
 				pass
 		else:
@@ -250,10 +259,10 @@ def deepMergeDicts(
 
 
 def processDependencyGroupsMigration(
-	mergedDictData: dict[str, Any],
+	mergedDictData: MutableMapping[str, Any],
 	userFlatDependenciesList: list[Any],
 ) -> None:
-	"""Migrate legacy flat project dependencies, clean up redundant dev dependencies, 
+	"""Migrate legacy flat project dependencies, clean up redundant dev dependencies,
 	and synchronize version constraints.
 
 	Purges redundant entries from dependency-groups.dev when covered by included groups,
@@ -273,19 +282,19 @@ def processDependencyGroupsMigration(
 	includedPackagesSet: set[str] = set()
 	groupName: str
 	groupList: Any
-	
+
 	# First pass: identify packages present in build/l10n/lint groups
 	for groupName, groupList in depGroupsTable.items():
 		if groupName == "dev" or not isinstance(groupList, list):
 			continue
-		for item in groupList:
+		for item in cast(list[Any], groupList):
 			if isinstance(item, str):
 				includedPackagesSet.add(getBasePackageName(item))
 
 	# 2. Clean up redundant string entries in the 'dev' group if covered by included groups
 	if "dev" in depGroupsTable and isinstance(depGroupsTable["dev"], list):
 		cleanedDevList: list[Any] = []
-		for item in depGroupsTable["dev"]:
+		for item in cast(list[Any], depGroupsTable["dev"]):
 			if isinstance(item, str):
 				baseName: str = getBasePackageName(item)
 				# If this package is already covered by a sub-group (like build/scons), drop the redundant string
@@ -317,7 +326,7 @@ def processDependencyGroupsMigration(
 
 		updatedGroupList: list[Any] = []
 		groupItem: Any
-		for groupItem in groupList:
+		for groupItem in cast(list[Any], groupList):
 			if isinstance(groupItem, str):
 				tplBaseName: str = getBasePackageName(groupItem)
 				if tplBaseName in userDepsByBaseName:
@@ -412,17 +421,30 @@ def mergePyprojectToml(
 	templatePathObj: Path = Path(tplFilePath)
 	projectPathObj: Path = Path(projFilePath)
 
+	def matchExistingReadme(projectSection: Any) -> None:
+		if (
+			projectSection.get("readme") not in ("README.md", "readme.md")
+			or not projectPathObj.parent.is_dir()
+		):
+			return
+		existingFiles: set[str] = {path.name for path in projectPathObj.parent.iterdir() if path.is_file()}
+		for readmeName in ("readme.md", "README.md"):
+			if readmeName in existingFiles:
+				projectSection["readme"] = readmeName
+				break
+
 	if not templatePathObj.exists():
 		return "skipped (no template found)"
 
 	if not projectPathObj.exists():
 		try:
 			projTomlData: tomlkit.TOMLDocument = createPyprojectFromTemplate(templatePathObj, metadataDict)
+			matchExistingReadme(projTomlData["project"])
 			if not dryRun:
 				tomlFormattedText: str = fixTomlIndentation(tomlkit.dumps(projTomlData))
 				projectPathObj.parent.mkdir(parents=True, exist_ok=True)
 				with projectPathObj.open("w", encoding="utf-8") as f:
-					f.write(tomlFormattedText)
+					_ = f.write(tomlFormattedText)
 				logger.info("Created missing pyproject.toml at %s", projectPathObj)
 			return "created from template"
 		except Exception as exceptionObj:
@@ -435,6 +457,7 @@ def mergePyprojectToml(
 		with templatePathObj.open("r", encoding="utf-8") as f:
 			tplTomlData: tomlkit.TOMLDocument = tomlkit.parse(f.read())
 
+		hadReadme: bool = "project" in projTomlData and "readme" in projTomlData["project"]
 		userFlatDepsList: list[Any] = []
 		if "project" in projTomlData and "dependencies" in projTomlData["project"]:
 			userFlatDepsList = list(projTomlData["project"]["dependencies"])
@@ -444,45 +467,53 @@ def mergePyprojectToml(
 			fieldName: str
 			for fieldName in ["authors", "maintainers"]:
 				if fieldName in projTomlData["project"] and isinstance(
-					projTomlData["project"][fieldName], (list, MutableSequence)
+					projTomlData["project"][fieldName],
+					(list, MutableSequence),
 				):
 					authorItem: Any
 					for authorItem in projTomlData["project"][fieldName]:
 						authorName: Any = authorItem.get("name", "") if hasattr(authorItem, "get") else ""
-						if not authorName and isinstance(authorItem, dict):
-							authorName = authorItem.get("name", "")
 						if str(authorName).strip().lower() in ["nv access", "nvaccess"]:
 							wasOriginallyNvaccess = True
 							break
 
 		metadataRepositoryUrl: str = str(
-			metadataDict.get("addon_sourceURL") or metadataDict.get("addon_url") or ""
+			metadataDict.get("addon_sourceURL") or metadataDict.get("addon_url") or "",
 		).strip()
 		if metadataRepositoryUrl and "project" in projTomlData:
 			originalUrls: Any = projTomlData["project"].get("urls")
 			if originalUrls is None:
 				projTomlData["project"]["urls"] = tomlkit.table()
 				originalUrls = projTomlData["project"]["urls"]
-			if isinstance(originalUrls, MutableMapping) and not originalUrls.get("Repository"):
-				originalUrls["Repository"] = metadataRepositoryUrl
+			if isinstance(originalUrls, MutableMapping):
+				urls = cast(MutableMapping[str, Any], originalUrls)
+				if not urls.get("Repository"):
+					urls["Repository"] = metadataRepositoryUrl
 
-		mergedDictData: dict[str, Any] = deepMergeDicts(
-			cast(dict[str, Any], projTomlData), cast(dict[str, Any], tplTomlData)
+		mergedDictData: MutableMapping[str, Any] = deepMergeDicts(
+			cast(dict[str, Any], projTomlData),
+			cast(dict[str, Any], tplTomlData),
 		)
+		if not hadReadme and "project" in mergedDictData:
+			matchExistingReadme(mergedDictData["project"])
 		# Force requires-python synchronization from the template
 		if "project" in tplTomlData and "requires-python" in tplTomlData["project"]:
 			if "project" in mergedDictData:
 				mergedDictData["project"]["requires-python"] = tplTomlData["project"]["requires-python"]
-				logger.debug("Updated requires-python to match template: %r", tplTomlData["project"]["requires-python"])
+				logger.debug(
+					"Updated requires-python to match template: %r", tplTomlData["project"]["requires-python"]
+				)
 		# Remove static metadata fields from the merged dynamic list to comply with PEP 621
 		projectMetadata: Any = mergedDictData.get("project")
 		if isinstance(projectMetadata, MutableMapping) and "dynamic" in projectMetadata:
-			projectMetadata["dynamic"] = [
-				fieldName for fieldName in projectMetadata["dynamic"]
-				if fieldName not in projectMetadata
+			projectMetadataMap = cast(MutableMapping[str, Any], projectMetadata)
+			projectMetadataMap["dynamic"] = [
+				fieldName
+				for fieldName in cast(list[str], projectMetadataMap["dynamic"])
+				if fieldName not in projectMetadataMap
 			]
-			if not projectMetadata["dynamic"]:
-				del projectMetadata["dynamic"]
+			if not projectMetadataMap["dynamic"]:
+				del projectMetadataMap["dynamic"]
 		processDependencyGroupsMigration(mergedDictData, userFlatDepsList)
 
 		if "project" in mergedDictData:
@@ -492,13 +523,16 @@ def mergePyprojectToml(
 				cleanupPlaceholderAuthors(projectSectionDict)
 
 			addonUrlText: str = str(
-				metadataDict.get("addon_sourceURL") or metadataDict.get("addon_url") or ""
+				metadataDict.get("addon_sourceURL") or metadataDict.get("addon_url") or "",
 			).strip()
 			if addonUrlText:
-				if "urls" not in projectSectionDict or not isinstance(projectSectionDict["urls"], MutableMapping):
+				if "urls" not in projectSectionDict or not isinstance(
+					projectSectionDict["urls"], MutableMapping
+				):
 					projectSectionDict["urls"] = {}
-				if not projectSectionDict["urls"].get("Repository"):
-					projectSectionDict["urls"]["Repository"] = addonUrlText
+				projectUrls = cast(MutableMapping[str, Any], projectSectionDict["urls"])
+				if not projectUrls.get("Repository"):
+					projectUrls["Repository"] = addonUrlText
 
 		finalDoc: tomlkit.TOMLDocument = tomlkit.document()
 		sectionKey: str
@@ -534,11 +568,12 @@ def mergePyprojectToml(
 					rawAuthorsList: list[str] = []
 					for authorEntry in projectTable[fieldName]:
 						if isinstance(authorEntry, dict):
-							nameText: str = authorEntry.get("name", "")
-							emailText: str = authorEntry.get("email", "")
+							authorFields = cast(dict[str, str], authorEntry)
+							nameText: str = authorFields.get("name", "")
+							emailText: str = authorFields.get("email", "")
 							rawAuthorsList.append(f"{nameText} <{emailText}>" if emailText else nameText)
 					if rawAuthorsList:
-						formattedVal: tomlkit.items.Array = formatAuthorList(", ".join(rawAuthorsList))
+						formattedVal: Array = formatAuthorList(", ".join(rawAuthorsList))
 						if fieldName == "maintainers" and "description" in projectTable:
 							insertKeyAfter(
 								projectTable,
@@ -557,15 +592,18 @@ def mergePyprojectToml(
 			:return: None
 			"""
 			if keyName in containerObj and isinstance(containerObj[keyName], list):
-				arrayObj: tomlkit.items.Array = tomlkit.array()
-				arrayObj.multiline(True)
+				arrayObj: Array = tomlkit.array()
+				_ = arrayObj.multiline(True)
+				arrayItems = cast(MutableSequence[Any], arrayObj)
 				for elementItem in containerObj[keyName]:
 					if isinstance(elementItem, (dict, MutableMapping)):
-						inlineTab: tomlkit.items.InlineTable = tomlkit.inline_table()
-						inlineTab.update(dict(elementItem))
-						arrayObj.append(inlineTab)
+						inlineTab: InlineTable = tomlkit.inline_table()
+						cast(MutableMapping[str, Any], inlineTab).update(
+							cast(MutableMapping[str, Any], elementItem),
+						)
+						arrayItems.append(inlineTab)
 					else:
-						arrayObj.append(elementItem)
+						arrayItems.append(elementItem)
 				containerObj[keyName] = arrayObj
 
 		if "project" in finalDoc:
@@ -607,7 +645,7 @@ def mergePyprojectToml(
 		if not dryRun:
 			tomlFormattedText: str = fixTomlIndentation(tomlkit.dumps(finalDoc)).lstrip()
 			with projectPathObj.open("w", encoding="utf-8") as f:
-				f.write(tomlFormattedText)
+				_ = f.write(tomlFormattedText)
 		return "merged intelligently (tomlkit)"
 	except Exception as exceptionObj:
 		logger.error("Failed to merge pyproject.toml: %s", exceptionObj)
