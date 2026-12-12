@@ -164,7 +164,7 @@ class TestToolkitRuntime(unittest.TestCase):
 		toolkit = module.Toolkit(SimpleNamespace(name="test", version="1", path=str(self.root)))
 		resource = self.root / "resource.txt"
 		_ = resource.write_text("ok", encoding="utf-8")
-		self.assertEqual(toolkit.metadata.resource("resource.txt"), resource)
+		self.assertEqual(toolkit.metadata.resource("resource.txt"), resource.resolve())
 		with self.assertRaises(ValueError):
 			toolkit.metadata.resource("../outside")
 		with patch("toolkit_timing.logging.time.perf_counter", side_effect=[1.0, 1.012]):
