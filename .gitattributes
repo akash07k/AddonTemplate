@@ -1,5 +1,5 @@
-# Automatically detect text files and normalize them to LF.
-* text=auto
+# Use LF for detected text in the repository and working tree, except where overridden below.
+* text=auto eol=lf
 
 # Try to ensure that po files in the repo does not include
 # source code line numbers.

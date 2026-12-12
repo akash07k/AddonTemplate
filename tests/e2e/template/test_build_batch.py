@@ -53,7 +53,7 @@ class TestBuildBatch(unittest.TestCase):
 					'"%MOCK_PYTHON%" -c "from SCons.Script import main; main()" -Q %4 %5 %6 %7 %8 %9',
 					"exit /b %ERRORLEVEL%",
 					"",
-				)
+				),
 			),
 			encoding="utf-8",
 		)
@@ -66,7 +66,7 @@ class TestBuildBatch(unittest.TestCase):
 				"MOCK_SYNC_EXIT": "0",
 				"MOCK_RUN_EXIT": "0",
 				"MOCK_PYTHON": sys.executable,
-			}
+			},
 		)
 		for name in ("CI", "GITHUB_REF_TYPE", "GITHUB_REF_NAME", "MOCK_REAL_SCONS"):
 			_ = self.environment.pop(name, None)
@@ -239,13 +239,13 @@ class TestBuildBatch(unittest.TestCase):
 		result = self.runScript("build-addon.bat", env=self.environment | {"MOCK_REAL_SCONS": "1"})
 		self.assertEqual(result.returncode, 0, f"{result.stdout}\n{result.stderr}")
 		with zipfile.ZipFile(self.root / "dist" / "addonTemplate-0.1.1.nvda-addon") as bundle:
-			self.assertIn("version = 0.1.1\n", bundle.read("manifest.ini").decode("utf-8"))
+			self.assertIn("version = 0.1.1", bundle.read("manifest.ini").decode("utf-8").splitlines())
 		self.assertEqual((self.root / ".addon-version").read_text(encoding="utf-8").strip(), "0.1.1")
 		self.environment["MOCK_REAL_SCONS"] = "1"
 		result = self.runMenuVersion("1.2.3-beta+4")
 		self.assertEqual(result.returncode, 0, f"{result.stdout}\n{result.stderr}")
 		with zipfile.ZipFile(self.root / "dist" / "addonTemplate-1.2.3-beta+4.nvda-addon") as bundle:
-			self.assertIn("version = 1.2.3-beta+4\n", bundle.read("manifest.ini").decode("utf-8"))
+			self.assertIn("version = 1.2.3-beta+4", bundle.read("manifest.ini").decode("utf-8").splitlines())
 		self.assertEqual((self.root / ".addon-version").read_text(encoding="utf-8").strip(), "0.1.1")
 
 

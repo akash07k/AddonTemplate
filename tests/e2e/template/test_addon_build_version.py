@@ -39,7 +39,10 @@ class TestAddonBuildVersion(unittest.TestCase):
 			_ = self.environment.pop(name, None)
 
 	def build(
-		self, *args: str, env: dict[str, str] | None = None, failSave: bool = False
+		self,
+		*args: str,
+		env: dict[str, str] | None = None,
+		failSave: bool = False,
 	) -> subprocess.CompletedProcess[str]:
 		script = "from SCons.Script import main; main()"
 		if failSave:
@@ -65,14 +68,15 @@ class TestAddonBuildVersion(unittest.TestCase):
 		self.assertTrue(path.is_file(), path)
 		with zipfile.ZipFile(path) as bundle:
 			manifest = bundle.read("manifest.ini").decode("utf-8")
-		self.assertIn(f"version = {version}\n", manifest)
+		self.assertIn(f"version = {version}", manifest.splitlines())
 		self.assertEqual(list(self.root.glob("*.nvda-addon")), [])
 
 	def setReleaseVersion(self, version: str) -> None:
 		path = self.root / "buildVars.py"
 		content = path.read_text(encoding="utf-8")
 		_ = path.write_text(
-			content.replace('addon_version="0.1.0"', f'addon_version="{version}"'), encoding="utf-8"
+			content.replace('addon_version="0.1.0"', f'addon_version="{version}"'),
+			encoding="utf-8",
 		)
 
 	def test_successful_builds_advance_state_and_manifest(self) -> None:
@@ -83,6 +87,12 @@ class TestAddonBuildVersion(unittest.TestCase):
 		self.assertBundle("0.1.2")
 		self.assertEqual((self.root / ".addon-version").read_text().strip(), "0.1.2")
 		self.assertFalse((self.root / ".addon-version.lock").exists())
+
+	def test_build_with_crlf_manifest_template(self) -> None:
+		template = self.root / "manifest.ini.tpl"
+		_ = template.write_bytes(template.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+		self.assertSuccess(self.build())
+		self.assertBundle("0.1.1")
 
 	def test_release_version_advances_local_baseline_and_drops_prerelease_suffix(self) -> None:
 		_ = (self.root / ".addon-version").write_text("0.1.7\n", encoding="utf-8")
@@ -102,12 +112,13 @@ class TestAddonBuildVersion(unittest.TestCase):
 		buildVars = self.root / "buildVars.py"
 		content = buildVars.read_text(encoding="utf-8")
 		_ = buildVars.write_text(
-			content.replace("addon_updateChannel=None", 'addon_updateChannel="beta"'), encoding="utf-8"
+			content.replace("addon_updateChannel=None", 'addon_updateChannel="beta"'),
+			encoding="utf-8",
 		)
 		self.assertSuccess(self.build())
 		with zipfile.ZipFile(self.root / "dist" / "addonTemplate-0.1.1.nvda-addon") as bundle:
 			manifest = bundle.read("manifest.ini").decode("utf-8")
-		self.assertIn("updateChannel = beta\n", manifest)
+		self.assertIn("updateChannel = beta", manifest.splitlines())
 
 	def test_explicit_bundle_target_is_numbered(self) -> None:
 		self.assertSuccess(self.build(str(Path("dist") / "addonTemplate-0.1.1.nvda-addon")))

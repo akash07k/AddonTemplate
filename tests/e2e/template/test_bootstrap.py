@@ -101,8 +101,8 @@ class TestBootstrap(unittest.TestCase):
 			self.assertEqual(build.returncode, 0, f"{build.stdout}\n{build.stderr}")
 			with zipfile.ZipFile(target / "dist" / "exampleAddon-1.2.4.nvda-addon") as bundle:
 				manifest = bundle.read("manifest.ini").decode("utf-8")
-				self.assertIn("version = 1.2.4\n", manifest)
-				self.assertIn("minimumNVDAVersion = 2023.1\n", manifest)
+				self.assertIn("version = 1.2.4", manifest.splitlines())
+				self.assertIn("minimumNVDAVersion = 2023.1", manifest.splitlines())
 
 	def test_skipped_fields_and_dry_run(self) -> None:
 		with tempfile.TemporaryDirectory() as temp:
@@ -155,14 +155,47 @@ class TestBootstrap(unittest.TestCase):
 	@unittest.skipUnless(shutil.which("git"), "Git is required")
 	def test_fresh_setup_can_be_staged_with_strict_line_endings(self) -> None:
 		with tempfile.TemporaryDirectory() as temp:
+			template = Path(temp) / "template"
+			checkout = Path(temp) / "checkout"
 			target = Path(temp) / "fresh"
-			result = self.runSetup(target, [""] * 11)
+			result = self.runSetup(template, [""] * 11)
+			self.assertEqual(result.returncode, 0, f"{result.stdout}\n{result.stderr}")
+			environment = os.environ | {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+			_ = subprocess.run(
+				["git", "init", "-q"],
+				cwd=template,
+				env=environment,
+				check=True,
+				capture_output=True,
+			)
+			_ = subprocess.run(
+				["git", "-c", "core.autocrlf=input", "-c", "core.safecrlf=false", "add", "-A"],
+				cwd=template,
+				env=environment,
+				check=True,
+				capture_output=True,
+			)
+			checkout.mkdir()
+			_ = subprocess.run(
+				[
+					"git",
+					"-c",
+					"core.autocrlf=true",
+					"checkout-index",
+					"--all",
+					f"--prefix={checkout}{os.sep}",
+				],
+				cwd=template,
+				env=environment,
+				check=True,
+				capture_output=True,
+			)
+			result = self.runSetup(target, [""] * 11, "-td", str(checkout))
 			self.assertEqual(result.returncode, 0, f"{result.stdout}\n{result.stderr}")
 			for name in ("buildVars.py", "pyproject.toml", "README.md", "changelog.md"):
 				with self.subTest(name=name):
 					self.assertNotIn(b"\r\n", (target / name).read_bytes())
 
-			environment = os.environ | {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 			_ = subprocess.run(
 				["git", "init", "-q"],
 				cwd=target,
