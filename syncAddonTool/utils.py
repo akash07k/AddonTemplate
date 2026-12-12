@@ -81,7 +81,8 @@ def cleanupPlaceholderAuthors(projectSectionDict: dict[str, Any]) -> None:
 	fieldName: str
 	for fieldName in ["authors", "maintainers"]:
 		if fieldName in projectSectionDict and isinstance(
-			projectSectionDict[fieldName], (list, MutableSequence)
+			projectSectionDict[fieldName],
+			(list, MutableSequence),
 		):
 			authorList: Any = projectSectionDict[fieldName]
 			listIndex: int

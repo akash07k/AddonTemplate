@@ -74,6 +74,18 @@ Note: you may not need these tools in a local build environment; you can use [Gi
 
 ### To create a new NVDA add-on using this template:
 
+The simplest Windows option is to clone this template once, then run `manage-addon.bat` from the template checkout. Enter the path to a new or existing add-on directory. If `buildVars.py` is absent, a setup wizard creates the infrastructure and asks for add-on details; press Enter to defer any field. Existing README and add-on source files are preserved, and other file conflicts stop setup before it writes anything. The template's launcher uses the local checkout for setup. The launcher included in each add-on uses the published fork for fresh setups, so it does not copy that add-on's customizations. Both launchers fetch the fork for updates.
+
+On any supported platform, run the same tool from the template checkout:
+
+```text
+uv run --no-project --with tomlkit python -m syncAddonTool -ad <addon-directory> --setup-template-dir <template-checkout>
+```
+
+The tool automatically updates an existing add-on when `buildVars.py` is present. Use `--dry-run` to preview either operation and `--template-dir` to select a local source for both setup and updates. Updates preserve `COPYING.txt` and add-on license metadata, but can replace `.gitignore` and `.gitattributes`; add those files to `.addonmergeignore` to keep local versions. The default remote source is `akash07k/AddonTemplate`; changes must be pushed there before remote updates can receive them. Setup does not initialize Git or add a remote. Review skipped metadata, `pyproject.toml`, license files, and workflow settings before publishing.
+
+Alternatively, to set up an add-on manually:
+
 1. Create an empty folder to hold the files for your add-on.
 2. Copy the folder:
 ```

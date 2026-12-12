@@ -50,13 +50,23 @@ def createPyprojectFromTemplate(templateFilePath: Path, metadataDict: dict[str, 
 	if "addon_summary" in metadataDict and metadataDict["addon_summary"]:
 		projectSection["description"] = metadataDict["addon_summary"]
 
-	addonUrlText: str = str(
-		metadataDict.get("addon_sourceURL") or metadataDict.get("addon_url") or "",
-	).strip()
+	if "urls" in projectSection:
+		del projectSection["urls"]
+	addonUrlText: str = str(metadataDict.get("addon_sourceURL") or "").strip()
 	if addonUrlText:
-		if "urls" not in projectSection:
-			projectSection["urls"] = tomlkit.table()
+		projectSection["urls"] = tomlkit.table()
 		projectSection["urls"]["Repository"] = addonUrlText
+
+	if "license" in projectSection:
+		del projectSection["license"]
+	if metadataDict.get("addon_license"):
+		projectSection["license"] = {"text": str(metadataDict["addon_license"])}
+	if "classifiers" in projectSection:
+		projectSection["classifiers"] = [
+			classifier
+			for classifier in projectSection["classifiers"]
+			if not str(classifier).startswith("License ::")
+		]
 
 	if "addon_author" in metadataDict and metadataDict["addon_author"]:
 		projectSection["maintainers"] = formatAuthorList(metadataDict["addon_author"])
@@ -443,7 +453,7 @@ def mergePyprojectToml(
 			if not dryRun:
 				tomlFormattedText: str = fixTomlIndentation(tomlkit.dumps(projTomlData))
 				projectPathObj.parent.mkdir(parents=True, exist_ok=True)
-				with projectPathObj.open("w", encoding="utf-8") as f:
+				with projectPathObj.open("w", encoding="utf-8", newline="\n") as f:
 					_ = f.write(tomlFormattedText)
 				logger.info("Created missing pyproject.toml at %s", projectPathObj)
 			return "created from template"
@@ -456,6 +466,18 @@ def mergePyprojectToml(
 			projTomlData = tomlkit.parse(f.read())
 		with templatePathObj.open("r", encoding="utf-8") as f:
 			tplTomlData: tomlkit.TOMLDocument = tomlkit.parse(f.read())
+
+		if "project" in tplTomlData:
+			templateProject: Any = tplTomlData["project"]
+			for field in ("license", "urls"):
+				if field in templateProject:
+					del templateProject[field]
+			if "classifiers" in templateProject:
+				templateProject["classifiers"] = [
+					classifier
+					for classifier in templateProject["classifiers"]
+					if not str(classifier).startswith("License ::")
+				]
 
 		hadReadme: bool = "project" in projTomlData and "readme" in projTomlData["project"]
 		userFlatDepsList: list[Any] = []
@@ -477,9 +499,7 @@ def mergePyprojectToml(
 							wasOriginallyNvaccess = True
 							break
 
-		metadataRepositoryUrl: str = str(
-			metadataDict.get("addon_sourceURL") or metadataDict.get("addon_url") or "",
-		).strip()
+		metadataRepositoryUrl: str = str(metadataDict.get("addon_sourceURL") or "").strip()
 		if metadataRepositoryUrl and "project" in projTomlData:
 			originalUrls: Any = projTomlData["project"].get("urls")
 			if originalUrls is None:
@@ -501,7 +521,8 @@ def mergePyprojectToml(
 			if "project" in mergedDictData:
 				mergedDictData["project"]["requires-python"] = tplTomlData["project"]["requires-python"]
 				logger.debug(
-					"Updated requires-python to match template: %r", tplTomlData["project"]["requires-python"]
+					"Updated requires-python to match template: %r",
+					tplTomlData["project"]["requires-python"],
 				)
 		# Remove static metadata fields from the merged dynamic list to comply with PEP 621
 		projectMetadata: Any = mergedDictData.get("project")
@@ -522,12 +543,11 @@ def mergePyprojectToml(
 			if not wasOriginallyNvaccess:
 				cleanupPlaceholderAuthors(projectSectionDict)
 
-			addonUrlText: str = str(
-				metadataDict.get("addon_sourceURL") or metadataDict.get("addon_url") or "",
-			).strip()
+			addonUrlText: str = str(metadataDict.get("addon_sourceURL") or "").strip()
 			if addonUrlText:
 				if "urls" not in projectSectionDict or not isinstance(
-					projectSectionDict["urls"], MutableMapping
+					projectSectionDict["urls"],
+					MutableMapping,
 				):
 					projectSectionDict["urls"] = {}
 				projectUrls = cast(MutableMapping[str, Any], projectSectionDict["urls"])
@@ -644,7 +664,7 @@ def mergePyprojectToml(
 
 		if not dryRun:
 			tomlFormattedText: str = fixTomlIndentation(tomlkit.dumps(finalDoc)).lstrip()
-			with projectPathObj.open("w", encoding="utf-8") as f:
+			with projectPathObj.open("w", encoding="utf-8", newline="\n") as f:
 				_ = f.write(tomlFormattedText)
 		return "merged intelligently (tomlkit)"
 	except Exception as exceptionObj:

@@ -144,6 +144,24 @@ class TestSyncAddonToolE2E(unittest.TestCase):
 			templatePath: Path = tempPath / "localTemplate"
 			_ = shutil.copytree(addonFixture, addonPath)
 			_ = shutil.copytree(templateFixture, templatePath)
+			for scriptName in ("build-addon.bat", "build-addon-menu.bat"):
+				_ = shutil.copy2(Path(__file__).parents[3] / scriptName, templatePath / scriptName)
+			_ = (templatePath / ".addon-version").write_text("9.9.9\n", encoding="utf-8")
+			_ = (templatePath / ".addon-version.lock").write_text("", encoding="utf-8")
+			_ = (templatePath / ".addon-version.pending.tmp").write_text("", encoding="utf-8")
+			(templatePath / ".github").mkdir(exist_ok=True)
+			_ = (templatePath / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text(
+				"Template PR\n",
+				encoding="utf-8",
+			)
+			(addonPath / ".github").mkdir(exist_ok=True)
+			_ = (addonPath / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text(
+				"Add-on PR\n",
+				encoding="utf-8",
+			)
+			(templatePath / "dist").mkdir()
+			_ = (templatePath / "dist" / "template.nvda-addon").write_text("", encoding="utf-8")
+			_ = (addonPath / ".addon-version").write_text("1.2.3\n", encoding="utf-8")
 
 			result: subprocess.CompletedProcess[str] = subprocess.run(
 				[
@@ -165,6 +183,54 @@ class TestSyncAddonToolE2E(unittest.TestCase):
 				check=False,
 			)
 			self.assertEqual(result.returncode, 0)
+			for scriptName in ("build-addon.bat", "build-addon-menu.bat"):
+				self.assertEqual(
+					(addonPath / scriptName).read_bytes(),
+					(templatePath / scriptName).read_bytes(),
+				)
+			self.assertEqual((addonPath / ".addon-version").read_text(encoding="utf-8"), "1.2.3\n")
+			self.assertFalse((addonPath / ".addon-version.lock").exists())
+			self.assertFalse((addonPath / ".addon-version.pending.tmp").exists())
+			self.assertFalse((addonPath / "dist" / "template.nvda-addon").exists())
+			self.assertEqual(
+				(addonPath / ".github" / "PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8"),
+				"Add-on PR\n",
+			)
+
+	def test_local_update_with_nested_target_and_backup(self) -> None:
+		templateFixture = FIXTURES_DIR / "addonTemplate"
+		addonFixture = FIXTURES_DIR / "clipContentsDesigner"
+		with tempfile.TemporaryDirectory() as tempDir:
+			templatePath = Path(tempDir) / "template"
+			addonPath = templatePath / "work" / "nestedAddon"
+			_ = shutil.copytree(templateFixture, templatePath)
+			_ = shutil.copytree(addonFixture, addonPath)
+			_ = (templatePath / "work" / "tool.txt").write_text("template", encoding="utf-8")
+			result = subprocess.run(
+				[
+					"uv",
+					"run",
+					"--no-project",
+					"--with",
+					"tomlkit",
+					"python",
+					"-m",
+					"syncAddonTool",
+					"-ad",
+					str(addonPath),
+					"-td",
+					str(templatePath),
+				],
+				capture_output=True,
+				text=True,
+				check=False,
+				timeout=30,
+			)
+			self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+			self.assertEqual((addonPath / "work" / "tool.txt").read_text(encoding="utf-8"), "template")
+			self.assertFalse((addonPath / "work" / "nestedAddon").exists())
+			self.assertFalse(list((addonPath / "work").glob("nestedAddon_bak_*")))
+			self.assertEqual(len(list(addonPath.parent.glob("nestedAddon_bak_*"))), 1)
 
 	def test_dry_run_flag_dr(self) -> None:
 		"""Ensure both --dry-run and short flag -dr simulate updates without altering files or creating backups."""
@@ -242,7 +308,9 @@ class TestSyncAddonToolE2E(unittest.TestCase):
 					self.assertEqual(result.returncode, 0)
 					backups: list[Path] = list(addonPath.parent.glob("*_bak_*"))
 					self.assertEqual(
-						len(backups), 0, f"Expected no backup directory when {skipBackupFlag} is passed"
+						len(backups),
+						0,
+						f"Expected no backup directory when {skipBackupFlag} is passed",
 					)
 
 	def test_verbose_logging_flag_v(self) -> None:

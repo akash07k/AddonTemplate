@@ -48,18 +48,26 @@ def runSynchronization(tempDir: str, addonDir: str, dryRun: bool) -> bool:
 	"""
 	logger.info("Phase 4: Synchronizing template machinery files...")
 	setupAddonMergeIgnore(tempDir, addonDir, dryRun)
+	addonRoot = Path(addonDir).resolve()
 
 	protectedElementsSet: set[str] = {
 		".addonmergeignore",
+		".addon-version",
+		".addon-version.lock",
+		".addon-version.*.tmp",
+		"*_bak_*",
 		"readme.md",
 		"changelog.md",
+		"copying.txt",
 		"addontemplate.egg-info",
 		".github/workflows/tests.yml",
+		".github/pull_request_template.md",
 		"addon",
 		".git",
 		"__pycache__",
 		".venv",
 		"docs",
+		"dist",
 		".ruff_cache",
 		"tests",
 	}
@@ -143,7 +151,11 @@ def runSynchronization(tempDir: str, addonDir: str, dryRun: bool) -> bool:
 			dirNameItem: str
 			for dirNameItem in walkDirs:
 				relPathText: str = dirNameItem if relDirPath == "." else os.path.join(relDirPath, dirNameItem)
-				if isBuiltInProtected(relPathText) or (not hasExceptions and isPathProtected(relPathText)):
+				if (
+					(Path(walkRoot) / dirNameItem).resolve() == addonRoot
+					or isBuiltInProtected(relPathText)
+					or (not hasExceptions and isPathProtected(relPathText))
+				):
 					displayPathText: str = relPathText.replace("\\", "/")
 					addReportEntry(f"- **{displayPathText}/**: skipped (protected scope)")
 				else:
@@ -170,8 +182,10 @@ def runSynchronization(tempDir: str, addonDir: str, dryRun: bool) -> bool:
 	rootItemName: str
 	for rootItemName in os.listdir(tempDir):
 		srcItemPath: str = os.path.join(tempDir, rootItemName)
-		if isBuiltInProtected(rootItemName) or (
-			(not os.path.isdir(srcItemPath) or not hasExceptions) and isPathProtected(rootItemName)
+		if (
+			Path(srcItemPath).resolve() == addonRoot
+			or isBuiltInProtected(rootItemName)
+			or ((not os.path.isdir(srcItemPath) or not hasExceptions) and isPathProtected(rootItemName))
 		):
 			addReportEntry(f"- **{rootItemName}**: skipped (protected scope)")
 			continue

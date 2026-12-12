@@ -1,40 +1,18 @@
 # Integrating the add-on template in your add-on
 
-## Pre-requisites
+## Quick setup and updates
 
-1. Create a repository, for example on GitHub, providing readme and license files.
-1. Clone the repository:
+Clone `https://github.com/akash07k/AddonTemplate.git` once into a reusable local checkout. On Windows, run `manage-addon.bat` from that checkout and enter the add-on directory. On other platforms, run from the checkout:
 
-  ```sh
-  git clone https://github.com/{repoName}.git
-  ```
+```sh
+uv run --no-project --with tomlkit python -m syncAddonTool -ad <addon-directory> --setup-template-dir <template-checkout>
+```
 
-1. In the folder where your add-on repository is cloned, create an `addon` submolder and store the code for your add-on.
+If `buildVars.py` is absent, the setup wizard asks for add-on details; press Enter to defer any field. The initial version defaults to `0.1.0`. Setup preserves an existing README and `addon/` directory, stops on other destination conflicts, and creates neither a Git repository nor a remote. Review skipped fields, project metadata, licensing and workflows before publishing. The Windows launcher uses its checkout for setup; the command above uses `--setup-template-dir` for the same purpose.
 
-1. Go to the folder where your repository was cloned:
+If `buildVars.py` exists, the tool updates infrastructure instead, using `https://github.com/akash07k/AddonTemplate.git` by default. Published updates contain only changes pushed to that repository. Use `--template-dir <template-checkout>` to use local files for either operation. The tool creates a backup for updates unless `--skip-backup` is specified; `--dry-run` previews either operation without writing files.
 
-  ```sh
-  cd {repoFolder}
-  ```
-
-1. Commit your changes:
-
-  ```sh
-  git add .
-  git commit -m "Initial commit"
-  ```
-
-1. Add the template as a remote:
-
-  ```sh
-  git remote add template https://github.com/nvaccess/addonTemplate.git
-  ```
-
-1. Fetch the add-on template:
-
-  ```sh
-  git fetch template
-  ```
+Updates preserve add-on source, the README, changelog, `COPYING.txt`, and the add-on pull request template, and merge `buildVars.py` and `pyproject.toml` without replacing add-on license metadata. Other infrastructure files may be replaced; use `.addonmergeignore` to protect custom files and review the update report and diff.
 
 ## Updating an Existing Add-on
 
@@ -67,12 +45,12 @@ If anything goes wrong before the merge commit is created, if you haven't passed
 git merge --abort
 ```
 
-## Adding the template repository
+## Adding the template repository for manual Git merges
 
 If you have not already done so, add AddonTemplate as a remote:
 
 ```sh
-git remote add template https://github.com/nvaccess/AddonTemplate.git
+git remote add template https://github.com/akash07k/AddonTemplate.git
 ```
 
 Then fetch the latest changes:
@@ -169,7 +147,7 @@ git commit -m "Chore: sync infrastructure with AddonTemplate"
 
 ### Using the Update Tool via Command Line
 
-The `syncAddonTool` tool provides a non-destructive industrial update engine to align your local add-on repository layout with the latest structure of the official NVDA `AddonTemplate`.
+The `syncAddonTool` tool sets up new add-ons and updates existing ones from this fork of `AddonTemplate`.
 
 You can execute the tool with various command-line arguments to customize the update workflow.
 
@@ -180,6 +158,8 @@ You can execute the tool with various command-line arguments to customize the up
 | `-ad` | `--addon-dir` | Path to the root directory of the local add-on you want to update.
 If not specified, the script automatically walks up from your current directory to find `buildVars.py`. | Current working directory |
 | `-td` | `--template-dir` | Path to a local clone/directory of the NVDA `AddonTemplate`. When provided, the tool skips fetching the template via Git and synchronizes directly using this local reference. | None (clones from GitHub) |
+| | `--setup-template-dir` | Local template source used only for fresh setup; existing add-on updates still use the default remote unless `--template-dir` is supplied. | None |
+| | `--prompt-target` | Prompt for the target directory (used by the Windows launcher). | Disabled |
 | `-dr` | `--dry-run` | Simulates the execution.
 It analyzes structure, logs planned changes, and builds reports without writing or modifying any file on disk. | Disabled |
 | `-s` | `--skip-backup` | Disables the automatic creation of a timestamped backup directory (e.g., `addonName_bak_YYYYMMDD_HHMMSS`) before processing updates. | Disabled (Backup is created) |
@@ -265,7 +245,7 @@ Depending on your workflow, the synchronization tool can be executed directly us
 
 ##### 1. Standard Automatic Update
 
-Downloads the latest remote template, creates a safety backup of your repository, and non-destructively synchronizes the machinery files.
+Downloads the latest remote template, creates a safety backup of your repository, and synchronizes the machinery files. Unprotected infrastructure files may be replaced.
 
 - **Syntax A (Directory execution inside the add-on repository)**:
 

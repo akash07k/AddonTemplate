@@ -86,7 +86,8 @@ def extractBuildvarsMetadata(filePath: str | Path) -> tuple[dict[str, Any], dict
 			elif varNameText in topLevelVarsSet:
 				# Preserve raw source segment to maintain original quote formatting
 				sourceSegmentText: str = ast.get_source_segment(
-					fileRootPath.read_text(encoding="utf-8"), astNodeItem.value
+					fileRootPath.read_text(encoding="utf-8"),
+					astNodeItem.value,
 				) or ast.unparse(astNodeItem.value)
 				globalVarsDict[varNameText] = (astNodeItem.value, sourceSegmentText)
 		elif isinstance(astNodeItem, ast.AnnAssign):
@@ -101,7 +102,8 @@ def extractBuildvarsMetadata(filePath: str | Path) -> tuple[dict[str, Any], dict
 			elif isinstance(astNodeItem.target, ast.Name) and astNodeItem.target.id in topLevelVarsSet:
 				if astNodeItem.value is not None:
 					sourceSegmentText = ast.get_source_segment(
-						fileRootPath.read_text(encoding="utf-8"), astNodeItem.value
+						fileRootPath.read_text(encoding="utf-8"),
+						astNodeItem.value,
 					) or ast.unparse(astNodeItem.value)
 					globalVarsDict[astNodeItem.target.id] = (astNodeItem.value, sourceSegmentText)
 
@@ -168,7 +170,7 @@ def mergeBuildvarsFile(
 						rawSourceText: str = ast.get_source_segment(tplContentText, kwItem.value) or ""
 						cleanedSourceText: str = rawSourceText.strip()
 						useDoubleQuotesBool: bool = cleanedSourceText.startswith(
-							'"'
+							'"',
 						) or cleanedSourceText.startswith('_("')
 
 						formattedValueText = formatStringLiteral(
@@ -179,7 +181,8 @@ def mergeBuildvarsFile(
 					else:
 						# Preserve non-literal expressions (e.g. variables or function calls) without forcing quotes
 						formattedValueText = ast.get_source_segment(
-							tplContentText, kwItem.value
+							tplContentText,
+							kwItem.value,
 						) or ast.unparse(kwItem.value)
 
 					if kwItem.end_lineno is not None:
@@ -242,6 +245,6 @@ def mergeBuildvarsFile(
 			templateLineList.insert(insertIndex, "from glob import glob\n")
 
 	if not dryRun:
-		with projectPathObj.open("w", encoding="utf-8") as f:
+		with projectPathObj.open("w", encoding="utf-8", newline="\n") as f:
 			f.writelines(templateLineList)
 	return "merged & structured (AST verified)"

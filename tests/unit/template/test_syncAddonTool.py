@@ -4,10 +4,12 @@
 
 """Unit test suite for syncAddonTool package."""
 
+import shutil
 import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 # Import functions from their exact module location within syncAddonTool
 from syncAddonTool.buildVarsSync import extractBuildvarsMetadata, mergeBuildvarsFile
@@ -63,6 +65,7 @@ class TestSyncAddonTool(unittest.TestCase):
 			)
 
 			self.assertEqual(status, "merged & structured (AST verified)")
+			self.assertNotIn(b"\r\n", projBvPath.read_bytes())
 
 			content: str = projBvPath.read_text(encoding="utf-8")
 
@@ -136,7 +139,8 @@ class TestSyncAddonTool(unittest.TestCase):
 		# 3. Create .addonmergeignore file in the addon directory
 		ignoreFile: Path = addonDir / ".addonmergeignore"
 		_ = ignoreFile.write_text(
-			"ignoredFile.txt\nnested/protected/\nbuildVars.py\npyproject.toml\n", encoding="utf-8"
+			"ignoredFile.txt\nnested/protected/\nbuildVars.py\npyproject.toml\n",
+			encoding="utf-8",
 		)
 		_ = (addonDir / "buildVars.py").write_text("addon_info = {}\n", encoding="utf-8")
 
@@ -174,6 +178,7 @@ class TestSyncAddonTool(unittest.TestCase):
 					"addon/keep.txt",
 					"readme.md",
 					".github/workflows/tests.yml",
+					"tests/.addon-template-source",
 				]
 				for relativePath in relativePaths:
 					for directory, content in ((addonDir, "original"), (templateDir, "template")):
@@ -184,7 +189,7 @@ class TestSyncAddonTool(unittest.TestCase):
 				_ = (addonDir / ".addonmergeignore").write_text(
 					"work/\n!WORK/KEEP.TXT\n!work/deep/\nwork/deep/*.txt\n"
 					+ "!work/deep/rescue.txt\n!addon/\n!addon/keep.txt\n!readme.md\n"
-					+ "!.github/workflows/tests.yml\n"
+					+ "!.github/workflows/tests.yml\n!tests/.addon-template-source\n"
 					+ "buildVars.py\npyproject.toml\n",
 					encoding="utf-8",
 				)
@@ -197,6 +202,79 @@ class TestSyncAddonTool(unittest.TestCase):
 						else "original"
 					)
 					self.assertEqual((addonDir / relativePath).read_text(encoding="utf-8"), expected)
+
+	def testTemplateSourceMarkerIsNotCopiedDuringUpdate(self) -> None:
+		with tempfile.TemporaryDirectory() as tempDir:
+			root = Path(tempDir)
+			templateDir = root / "template"
+			addonDir = root / "addonProject"
+			templateDir.mkdir()
+			addonDir.mkdir()
+			(templateDir / "tests").mkdir()
+			_ = (templateDir / "tests" / ".addon-template-source").write_text("template\n", encoding="utf-8")
+			_ = (addonDir / "buildVars.py").write_text("addon_info = {}\n", encoding="utf-8")
+			_ = (addonDir / ".addonmergeignore").write_text(
+				"buildVars.py\npyproject.toml\n",
+				encoding="utf-8",
+			)
+			self.assertTrue(runSynchronization(str(templateDir), str(addonDir), False))
+			self.assertFalse((addonDir / "tests" / ".addon-template-source").exists())
+
+	def testNestedAddonIsNotCopiedIntoItself(self) -> None:
+		for relativeTarget in ("scratch", "scratch/nested"):
+			with self.subTest(relativeTarget=relativeTarget), tempfile.TemporaryDirectory() as tempDir:
+				template = Path(tempDir) / "template"
+				addon = template / relativeTarget
+				addon.mkdir(parents=True)
+				_ = (template / "tool.txt").write_text("template tool\n", encoding="utf-8")
+				_ = (addon / "project.txt").write_text("add-on data\n", encoding="utf-8")
+				_ = (addon / "buildVars.py").write_text("addon_info = {}\n", encoding="utf-8")
+				_ = (addon / ".addonmergeignore").write_text(
+					"buildVars.py\npyproject.toml\n!scratch/nested/\n",
+					encoding="utf-8",
+				)
+				backup = addon.with_name(f"{addon.name}_bak_20261212")
+				backup.mkdir()
+				_ = (backup / "backup.txt").write_text("backup data\n", encoding="utf-8")
+				copy = shutil.copy2
+				copyCount = 0
+
+				def boundedCopy(source: str, destination: str) -> str:
+					nonlocal copyCount
+					copyCount += 1
+					if copyCount > 10:
+						raise RuntimeError("recursive copying detected")
+					return str(copy(source, destination))
+
+				with patch("syncAddonTool.engine.shutil.copy2", side_effect=boundedCopy):
+					self.assertTrue(runSynchronization(str(template), str(addon), False))
+				self.assertEqual((addon / "tool.txt").read_text(encoding="utf-8"), "template tool\n")
+				self.assertEqual((addon / "project.txt").read_text(encoding="utf-8"), "add-on data\n")
+				self.assertFalse((addon / relativeTarget / "project.txt").exists())
+				self.assertFalse((addon / backup.relative_to(template) / "backup.txt").exists())
+
+	def testUpdateDoesNotReplaceOrIntroduceTemplateLicense(self) -> None:
+		for hasLicense in (False, True):
+			with self.subTest(hasLicense=hasLicense), tempfile.TemporaryDirectory() as tempDir:
+				root = Path(tempDir)
+				template = root / "template"
+				addon = root / "addonProject"
+				template.mkdir()
+				addon.mkdir()
+				_ = (template / "COPYING.txt").write_text("template GPL\n", encoding="utf-8")
+				_ = (addon / "buildVars.py").write_text("addon_info = {}\n", encoding="utf-8")
+				_ = (addon / ".addonmergeignore").write_text(
+					"buildVars.py\npyproject.toml\n!COPYING.txt\n",
+					encoding="utf-8",
+				)
+				licensePath = addon / "COPYING.txt"
+				if hasLicense:
+					_ = licensePath.write_text("add-on MIT\n", encoding="utf-8")
+				self.assertTrue(runSynchronization(str(template), str(addon), False))
+				if hasLicense:
+					self.assertEqual(licensePath.read_text(encoding="utf-8"), "add-on MIT\n")
+				else:
+					self.assertFalse(licensePath.exists())
 
 	def testMergeBuildvarsAutoImportsOs(self) -> None:
 		"""Ensure 'import os' is automatically added if merged buildVars uses the os module."""
@@ -313,7 +391,8 @@ class TestSyncAddonTool(unittest.TestCase):
 				template = root / "template.toml"
 				project = root / "pyproject.toml"
 				_ = template.write_text(
-					'[project]\nname = "template"\nreadme = "README.md"\n', encoding="utf-8"
+					'[project]\nname = "template"\nreadme = "README.md"\n',
+					encoding="utf-8",
 				)
 				_ = (root / readmeName).write_text("# Add-on\n", encoding="utf-8")
 				if existingProject:
@@ -325,6 +404,96 @@ class TestSyncAddonTool(unittest.TestCase):
 				)
 				data = tomllib.loads(project.read_text(encoding="utf-8"))
 				self.assertEqual(data["project"]["readme"], readmeName)
+				self.assertNotIn(b"\r\n", project.read_bytes())
+
+	def testPyprojectUpdatePreservesLicenseAndOmitsTemplateIdentity(self) -> None:
+		templateText = (
+			'[project]\nname = "template"\nlicense = {file = "COPYING.txt"}\n'
+			+ 'classifiers = ["License :: Template GPL", "Topic :: Accessibility"]\n'
+			+ '[project.urls]\nRepository = "https://example.com/template"\n'
+		)
+		for licenseEntry in ('license = {text = "MIT"}\n', 'license = {file = "LICENSE"}\n', ""):
+			with self.subTest(licenseEntry=licenseEntry), tempfile.TemporaryDirectory() as tempDir:
+				root = Path(tempDir)
+				template = root / "template.toml"
+				project = root / "pyproject.toml"
+				_ = template.write_text(templateText, encoding="utf-8")
+				_ = project.write_text(
+					'[project]\nname = "addon"\n'
+					+ licenseEntry
+					+ 'classifiers = ["License :: Add-on MIT"]\n',
+					encoding="utf-8",
+				)
+				self.assertEqual(
+					mergePyprojectToml(
+						project,
+						template,
+						metadataDict={"addon_url": "https://example.com/help"},
+					),
+					"merged intelligently (tomlkit)",
+				)
+				data = tomllib.loads(project.read_text(encoding="utf-8"))["project"]
+				expectedLicense = (
+					{"text": "MIT"}
+					if "text" in licenseEntry
+					else {"file": "LICENSE"}
+					if licenseEntry
+					else None
+				)
+				self.assertEqual(data.get("license"), expectedLicense)
+				self.assertNotIn("urls", data)
+				self.assertIn("License :: Add-on MIT", data["classifiers"])
+				self.assertNotIn("License :: Template GPL", data["classifiers"])
+
+	def testMissingPyprojectUsesAddonLicenseNotTemplateLicense(self) -> None:
+		with tempfile.TemporaryDirectory() as tempDir:
+			root = Path(tempDir)
+			template = root / "template.toml"
+			project = root / "pyproject.toml"
+			_ = template.write_text(
+				'[project]\nname = "template"\nlicense = {file = "COPYING.txt"}\n'
+				+ 'classifiers = ["License :: Template GPL"]\n'
+				+ '[project.urls]\nRepository = "https://example.com/template"\n',
+				encoding="utf-8",
+			)
+			self.assertEqual(
+				mergePyprojectToml(project, template, metadataDict={"addon_license": "MIT"}),
+				"created from template",
+			)
+			data = tomllib.loads(project.read_text(encoding="utf-8"))["project"]
+			self.assertEqual(data["license"], {"text": "MIT"})
+			self.assertNotIn("urls", data)
+			self.assertNotIn("License :: Template GPL", data["classifiers"])
+
+	def testPyprojectUpdateUsesAddonRepositoryWithoutReplacingExistingUrl(self) -> None:
+		for existing in (False, True):
+			with self.subTest(existing=existing), tempfile.TemporaryDirectory() as tempDir:
+				root = Path(tempDir)
+				template = root / "template.toml"
+				project = root / "pyproject.toml"
+				_ = template.write_text(
+					'[project]\nname = "template"\n'
+					+ '[project.urls]\nRepository = "https://example.com/template"\n',
+					encoding="utf-8",
+				)
+				_ = project.write_text(
+					'[project]\nname = "addon"\n'
+					+ ('[project.urls]\nRepository = "https://example.com/existing"\n' if existing else ""),
+					encoding="utf-8",
+				)
+				self.assertEqual(
+					mergePyprojectToml(
+						project,
+						template,
+						metadataDict={"addon_sourceURL": "https://example.com/addon"},
+					),
+					"merged intelligently (tomlkit)",
+				)
+				data = tomllib.loads(project.read_text(encoding="utf-8"))["project"]
+				self.assertEqual(
+					data["urls"]["Repository"],
+					"https://example.com/existing" if existing else "https://example.com/addon",
+				)
 
 	def testMergePyprojectTomlIntelligent(self) -> None:
 		"""Ensure pyproject.toml is intelligently merged without duplicating dependencies."""

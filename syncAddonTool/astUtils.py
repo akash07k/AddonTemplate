@@ -90,7 +90,9 @@ def replaceAstRange(templateLineList: list[str], replacementMap: dict[tuple[int,
 	:return: None
 	"""
 	sortedRanges: list[tuple[int, int]] = sorted(
-		replacementMap.keys(), key=lambda rangeTuple: rangeTuple[0], reverse=True
+		replacementMap.keys(),
+		key=lambda rangeTuple: rangeTuple[0],
+		reverse=True,
 	)
 	startLineIndex: int
 	endLineIndex: int

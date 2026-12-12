@@ -14,9 +14,8 @@ on:
 
 jobs:
   build:
-    # Building the add-on template as an add-on does not make sense (and fails).
-    # Do not modify this repo name with your own one! (should remain the template)
-    if: github.repository != 'nvaccess/addonTemplate'
+    # Do not build the template repositories as add-ons.
+    if: github.repository != 'nvaccess/addonTemplate' && github.repository != 'akash07k/AddonTemplate'
 
     runs-on: ubuntu-latest
 
