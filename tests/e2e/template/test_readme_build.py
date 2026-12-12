@@ -33,5 +33,5 @@ class TestReadmeBuild(unittest.TestCase):
 					check=False,
 				)
 				self.assertEqual(result.returncode, 0, f"{result.stdout}\n{result.stderr}")
-				with zipfile.ZipFile(next(root.glob("*.nvda-addon"))) as bundle:
+				with zipfile.ZipFile(next((root / "dist").glob("*.nvda-addon"))) as bundle:
 					self.assertIn("doc/en/readme.html", bundle.namelist())

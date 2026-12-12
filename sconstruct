@@ -14,7 +14,16 @@ from typing import Final
 # Linters aren't aware about them.
 # To avoid PyRight `reportUndefinedVariable` errors about them they are imported explicitly.
 # When using other  Scons functions please add them to the line below.
-from SCons.Script import EnsurePythonVersion, Variables, BoolVariable, Environment, Copy
+from SCons.Script import (
+	ARGUMENTS,
+	COMMAND_LINE_TARGETS,
+	Copy,
+	EnsurePythonVersion,
+	Environment,
+	GetOption,
+	Variables,
+	BoolVariable,
+)
 
 # Imports for type hints
 from SCons.Node import FS
@@ -27,6 +36,12 @@ EnsurePythonVersion(3, 10)
 sys.dont_write_bytecode = True
 
 import buildVars  # NOQA: E402
+from site_scons.addon_version import (  # NOQA: E402
+	lock_build,
+	next_local_version,
+	save_local_version,
+	validate_release_tag,
+)
 
 
 def validateVersionNumber(key: str, val: str, _):
@@ -43,6 +58,14 @@ def validateVersionNumber(key: str, val: str, _):
 
 def expandGlobs(patterns: Iterable[str], rootdir: Path = Path(".")) -> list[FS.Entry]:
 	return [env.Entry(e) for pattern in patterns for e in rootdir.glob(pattern.lstrip("/"))]
+
+
+def saveBuiltVersion(target, source, env):
+	try:
+		save_local_version(env["addon_version"])
+	except OSError:
+		Path(target[0].abspath).unlink(missing_ok=True)
+		raise
 
 
 addonDir: Final = Path("addon/")
@@ -64,6 +87,21 @@ env.Append(
 	speechDictionaries=buildVars.speechDictionaries,
 )
 
+configuredVersion = buildVars.addon_info["addon_version"]
+if os.environ.get("CI") and os.environ.get("GITHUB_REF_TYPE") == "tag":
+	validate_release_tag(configuredVersion, os.environ["GITHUB_REF_NAME"])
+
+packageRequested = not COMMAND_LINE_TARGETS or any(
+	target.endswith(".nvda-addon") or Path(target) in (Path("."), Path("dist"))
+	for target in COMMAND_LINE_TARGETS
+)
+realExecution = not any(GetOption(option) for option in ("no_exec", "question", "help"))
+if packageRequested and realExecution:
+	lock_build()
+autoVersion = packageRequested and not (
+	GetOption("clean") or GetOption("help") or env["dev"] or "version" in ARGUMENTS or os.environ.get("CI")
+)
+
 if env["dev"]:
 	from datetime import date
 
@@ -72,17 +110,24 @@ if env["dev"]:
 	env["addon_info"]["addon_version"] = version
 	env["versionNumber"] = version
 	env["channel"] = "dev"
+elif autoVersion:
+	env["addon_info"]["addon_version"] = next_local_version(configuredVersion)
 elif env["version"] is not None:
 	env["addon_info"]["addon_version"] = env["version"]
 if "channel" in env and env["channel"] is not None:
 	env["addon_info"]["addon_updateChannel"] = env["channel"]
+if os.environ.get("CI") and os.environ.get("GITHUB_REF_TYPE") == "tag":
+	validate_release_tag(env["addon_info"]["addon_version"], os.environ["GITHUB_REF_NAME"])
 
 # This is necessary for further use in formatting file names.
 env.Append(**env["addon_info"])
 
 
-addonFile = env.File("${addon_name}-${addon_version}.nvda-addon")
+addonFile = env.File("dist/${addon_name}-${addon_version}.nvda-addon")
 addon = env.NVDAAddon(addonFile, env.Dir(addonDir), excludePatterns=buildVars.excludedFiles)
+if autoVersion:
+	env.AlwaysBuild(addon)
+	env.AddPostAction(addon, saveBuiltVersion)
 
 langDirs: list[FS.Dir] = [env.Dir(d) for d in env.Glob(localeDir / "*/") if d.isdir()]
 
@@ -147,7 +192,10 @@ env.Depends(mergePot, i18nFiles)
 manifest = env.NVDAManifest(env.File(addonDir / "manifest.ini"), "manifest.ini.tpl")
 # Ensure manifest is rebuilt if buildVars is updated.
 env.Depends(manifest, "buildVars.py")
+env.Depends(manifest, env.Value(env["addon_version"]))
 
 env.Depends(addon, manifest)
 env.Default(addon)
 env.Clean(addon, [".sconsign.dblite", "addon/doc/" + buildVars.baseLanguage + "/"])
+if not COMMAND_LINE_TARGETS and "version" not in ARGUMENTS and not env["dev"]:
+	env.Clean(addon, env.Glob("dist/${addon_name}-*.nvda-addon"))

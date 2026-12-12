@@ -8,6 +8,9 @@ manifest.ini
 *.py[co]
 *.nvda-addon
 .sconsign.dblite
+/.addon-version
+/.addon-version.lock
+/.addon-version.*.tmp
 /[0-9]*.[0-9]*.[0-9]*.json
 *.egg-info
 dist/

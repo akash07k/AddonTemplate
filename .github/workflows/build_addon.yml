@@ -43,7 +43,7 @@ jobs:
       with:
         name: packaged_addon
         path: |
-          ./*.nvda-addon
+          ./dist/*.nvda-addon
         archive: false
 
     - uses: actions/upload-artifact@v7

@@ -23,7 +23,7 @@ addon_info = AddonInfo(
 	addon_description=_("""Description for the add-on.
 It can span multiple lines."""),
 	# version
-	addon_version="x.y",
+	addon_version="0.1.0",
 	# Brief changelog for this version
 	# Translators: what's new content for the add-on version to be shown in the add-on store
 	addon_changelog=_("""Changelog for the add-on version.

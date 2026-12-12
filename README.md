@@ -99,6 +99,7 @@ changelog.md
 pyproject.toml
 uv.lock
 ```
+To use the Windows build scripts, also copy `build-addon.bat`, `build-addon-menu.bat`, `pyproject.toml`, and `uv.lock`, and install [uv](https://docs.astral.sh/uv/).
 4. Create an `addon` folder inside your new folder. You will put your code in the usual folders for NVDA extensions, under the `addon` folder. For instance: `globalPlugins`, `synthDrivers`, etc.
 5. In the `buildVars.py` file, change variable `addon_info` with your add-on's information (name, summary, description, version, author, url, source url, license, and license URL). Also, be sure to carefully set the paths contained in the other variables in that file. If you need to use custom Markdown extensions, original add-on interface language is not English, or include custom braille translations tables, be sure to fil out markdown list, base language variable, and braille tables dictionary, respectively.
 6. Gettext translations must be placed into `addon\locale\<lang>/LC_MESSAGES\nvda.po`.
@@ -178,12 +179,20 @@ If not, leave the dictionary empty.
 
 ### To package the add-on for distribution:
 
-1. Open a command line, change to the folder that has the `sconstruct` file (usually the root of your add-on development folder) and run the `scons` command. The created add-on, if there were no errors, is placed in the current directory.
+1. Open a command line, change to the folder that has the `sconstruct` file (usually the root of your add-on development folder) and run the `scons` command. The created add-on is placed in `dist/`.
 2. You can further customize variables in the `buildVars.py` file.
 3. You can also customize version and update channel information from command line by passing the following switches when running scons:
-	* version: add-on version string of the form major.minor or major.minor.patch (all integers)
+	* version: an explicit add-on version string, for example `version=1.2.3`.
 	* channel: update channel (do not use this switch unless you know what you are doing).
 	* dev: suitable for development builds, names the add-on according to current date (yyyymmdd) and sets update channel to "dev".
+
+By default, each successful local package build increments the patch component of the version in `buildVars.py`. The last local version is saved in the Git-ignored `.addon-version` file. When the configured release version advances beyond the saved version, the next build increments from the release version instead. The configured version must have three numeric components; a prerelease suffix is allowed but is not carried into the local version. Explicit `version=`, `dev=true`, CI, clean, dry-run, and translation-only builds do not advance the counter. `dev=true` keeps its existing date-based version and development update channel.
+
+The local counter is independent in each checkout. Local versions can therefore collide with versions from other checkouts or future releases; choose release versions accordingly. A package build creates `.addon-version.lock` to prevent concurrent package builds from using the same state and generated files. If a build is interrupted and leaves this file behind, remove it only after confirming no package build is running. Running `scons -c` removes this add-on's bundles from `dist/` but preserves the counter.
+
+CI builds use the version configured in `buildVars.py`. Release tags must match it, with an optional leading `v` (for example, `v1.2.3` for version `1.2.3`); prerelease suffixes must also match. Translation templates remain in the repository root.
+
+On Windows, `build-addon.bat` builds using uv and forwards arguments to SCons, for example `build-addon.bat version=1.2.3` or `build-addon.bat dev=true`. `build-addon-menu.bat` offers an interactive choice of automatic, explicit-version, or date-based development builds. The menu accepts version strings containing letters, digits, dots, underscores, plus signs, and hyphens; use the command-line script for other SCons options. Neither script pauses after finishing. Both scripts synchronize the `build` dependency group, so add any extra tools or Markdown extensions needed for packaging to that group.
 
 
 ### Translation workflow
