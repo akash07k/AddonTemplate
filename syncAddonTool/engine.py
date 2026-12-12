@@ -14,6 +14,7 @@ from typing import Any
 
 from .buildVarsSync import extractBuildvarsMetadata, mergeBuildvarsFile
 from .pyproject import mergePyprojectToml
+from .toolkit import TEST_SUPPORT, TOOLKIT, synchronize, warn_compatibility
 
 logger: logging.Logger = logging.getLogger("syncAddon")
 
@@ -59,10 +60,11 @@ def runSynchronization(tempDir: str, addonDir: str, dryRun: bool) -> bool:
 		"readme.md",
 		"changelog.md",
 		"copying.txt",
-		"addontemplate.egg-info",
+		"*.egg-info",
 		".github/workflows/tests.yml",
 		".github/pull_request_template.md",
 		"addon",
+		"addon_toolkit_testing",
 		".git",
 		"__pycache__",
 		".venv",
@@ -126,6 +128,9 @@ def runSynchronization(tempDir: str, addonDir: str, dryRun: bool) -> bool:
 		"""Apply ordered custom rules without allowing them to override built-in protections."""
 		if isBuiltInProtected(relPathText):
 			return True
+		return isCustomProtected(relPathText)
+
+	def isCustomProtected(relPathText: str) -> bool:
 		candidates: list[tuple[str, bool]] = pathCandidates(relPathText)
 		protected: bool = False
 		for rule in ignoreRules:
@@ -133,6 +138,23 @@ def runSynchronization(tempDir: str, addonDir: str, dryRun: bool) -> bool:
 			if matchesRule(rule[1:] if negated else rule, candidates):
 				protected = not negated
 		return protected
+
+	toolkitSource = Path(tempDir) / TOOLKIT
+	for component in (TOOLKIT, TEST_SUPPORT):
+		componentSource = Path(tempDir) / component
+		componentPaths = [component, *(path.relative_to(tempDir) for path in componentSource.rglob("*"))]
+		installedComponent = Path(addonDir) / component
+		componentPaths.extend(path.relative_to(addonDir) for path in installedComponent.rglob("*"))
+		if not componentSource.is_dir():
+			addReportEntry(f"- **{component.as_posix()}/**: skipped (not present in template)")
+		elif any(isCustomProtected(str(path)) for path in componentPaths):
+			addReportEntry(f"- **{component.as_posix()}/**: skipped (custom exclusion)")
+		else:
+			try:
+				synchronize(Path(tempDir), Path(addonDir), dry_run=dryRun, component=component)
+				addReportEntry(f"- **{component.as_posix()}/**: synchronized")
+			except (OSError, ValueError, RuntimeError) as error:
+				addReportEntry(f"- **{component.as_posix()}/**: failed ({error})")
 
 	def inspectAndCopyDirectory(srcDirPath: str, dstDirPath: str) -> None:
 		"""Inspect directory recursively for protected elements and copy non-protected files.
@@ -181,6 +203,8 @@ def runSynchronization(tempDir: str, addonDir: str, dryRun: bool) -> bool:
 
 	rootItemName: str
 	for rootItemName in os.listdir(tempDir):
+		if rootItemName == TEST_SUPPORT.name:
+			continue
 		srcItemPath: str = os.path.join(tempDir, rootItemName)
 		if (
 			Path(srcItemPath).resolve() == addonRoot
@@ -217,6 +241,8 @@ def runSynchronization(tempDir: str, addonDir: str, dryRun: bool) -> bool:
 	buildvarsGlobalsDict: dict[str, tuple[ast.AST, str]]
 	buildvarsMetadataDict, buildvarsGlobalsDict = extractBuildvarsMetadata(oldBuildvarsPath)
 	addonNameVal: Any = buildvarsMetadataDict.get("addon_name", os.path.basename(addonDir))
+	if toolkitSource.is_dir():
+		warn_compatibility(buildvarsMetadataDict.get("addon_minimumNVDAVersion"))
 
 	# Honor .addonmergeignore rules for structural configuration files as well
 	buildvarsStatusText: str = (

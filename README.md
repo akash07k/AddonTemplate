@@ -1,4 +1,4 @@
-# NVDA Add-on Scons Template
+# NVDA Add-on Toolkit
 
 This package contains a basic template structure for NVDA add-on development, building, distribution and localization.
 For details about NVDA add-on development, please see the [NVDA Add-on Development Guide](https://github.com/nvdaaddons/DevGuide/wiki/NVDA-Add-on-Development-Guide).
@@ -30,6 +30,145 @@ This template provides the following features you can use during NVDA add-on dev
 	* To generate a gettext pot file, please run `scons pot`. An `addon-name.pot` file will be created with all gettext messages for your add-on. You need to check the `buildVars.i18nSources` variable to comply with your requirements.
 * Automatic generation of manifest localization files directly from gettext po files. Please make sure buildVars.py is included in i18nFiles.
 * Automatic generation of HTML documents from markdown (.md) files, to manage documentation in different languages.
+* A separately bundled toolkit for logging, settings, resources, lifecycle cleanup and testing.
+
+## Bundled toolkit
+
+Fresh setups include `addon/nvda_addon_toolkit` and the development-only
+`addon_toolkit_testing` package. Updates install the runtime toolkit when safe. The
+runtime requires NVDA 2026.3.2 or later; existing add-on compatibility declarations
+are not changed automatically. Set the add-on's minimum version appropriately
+before using it.
+
+Each add-on loads its own copy. In an add-on module, after calling
+`addonHandler.initTranslation()` if using translated text:
+
+```python
+import addonHandler
+
+addon = addonHandler.getCodeAddon()
+toolkit_module = addon.loadModule("nvda_addon_toolkit")
+toolkit = toolkit_module.Toolkit(addon)
+
+toolkit.log.info("Started")
+toolkit.log.debug("Loaded %s", "settings")
+with toolkit.log.timing("Loading settings"):
+    load_settings()
+```
+
+`info`, `warning`, `error` and `exception` use NVDA's logger and Log Viewer.
+Debug messages and timings are emitted as INFO entries labeled `DEBUG`, only in
+`debug=true` or `dev=true` builds. An add-on-specific diagnostics setting defaults
+to on and follows the active NVDA profile. NVDA's own logging level still applies:
+logging OFF and secure mode suppress these messages. Debug messages can accept a
+zero-argument callable to avoid constructing expensive messages when disabled.
+
+For potentially sensitive UI content, use `toolkit.log.content(lambda: text)`
+only when necessary. It additionally requires the user's separate, per-add-on
+consent. Consent defaults to off and applies across profiles. Never log passwords;
+other UI content can contain personal information.
+
+Authors explicitly integrate the settings controls; no global plugin is installed
+automatically. For example, in a global plugin:
+
+```python
+import addonHandler
+import globalPluginHandler
+from gui import guiHelper, settingsDialogs
+
+addonHandler.initTranslation()
+addon = addonHandler.getCodeAddon()
+toolkit = addon.loadModule("nvda_addon_toolkit").Toolkit(addon)
+toolkit_ui = addon.loadModule("nvda_addon_toolkit.ui")
+
+class ToolkitSettingsPanel(settingsDialogs.SettingsPanel):
+    title = _("My add-on")
+
+    def makeSettings(self, sizer):
+        helper = guiHelper.BoxSizerHelper(self, sizer=sizer)
+        self.diagnostics = toolkit_ui.DiagnosticsSettings(self, helper, toolkit, _)
+
+    def onSave(self):
+        self.diagnostics.save()
+
+class GlobalPlugin(globalPluginHandler.GlobalPlugin):
+    def __init__(self):
+        super().__init__()
+        settingsDialogs.NVDASettingsDialog.categoryClasses.append(ToolkitSettingsPanel)
+
+    def terminate(self):
+        settingsDialogs.NVDASettingsDialog.categoryClasses.remove(ToolkitSettingsPanel)
+        toolkit.lifecycle.close()
+        super().terminate()
+```
+
+The component supplies translated labels, both checkboxes and the privacy warning;
+the build includes those labels in the add-on's translation template. New configuration
+sections become available after one NVDA restart: until then the controls are
+disabled, ordinary debug diagnostics use their default-on setting, and content
+logging stays off. NVDA's normal configuration save behavior applies.
+
+For manual configuration, the section names are available as
+`toolkit.config.diagnostics_section` and `toolkit.config.consent_section`. After
+registration and restart, set `enabled = False` in the active profile's diagnostic
+section to disable diagnostics, or set `contentLogging = True` in the consent
+section of the base `nvda.ini` to allow content logging. Changing a configuration
+file should be done while NVDA is not running. `toolkit.config.register_settings`
+registers an add-on-specific, profile-aware section from an NVDA config spec;
+`toolkit.config.settings` accesses it after the required restart. Changes to a
+registered spec also require a restart before the new settings are available.
+For example, register `{"greeting": "string(default='Hello')", "count": "integer(default=1)"}`,
+then read `toolkit.config.settings["greeting"]` once available. The UI module also
+offers labeled checkbox, text, integer, choice and slider helpers.
+Keep configuration registrations across normal add-on termination so they load
+on the next start. Call `toolkit.config.unregister()` from an add-on uninstall
+task to remove the persistent section registrations.
+
+The section names can also be calculated outside NVDA from the add-on identifier:
+
+```python
+import hashlib
+addon_id = "myAddon"
+prefix = "addonToolkit_" + hashlib.sha256(addon_id.encode("utf-8")).hexdigest()[:20]
+print(prefix + "_diagnostics", prefix + "_consent")
+```
+
+The default profile's diagnostic section is in `nvda.ini`; named profile
+settings are in their corresponding files under `profiles`.
+
+`toolkit.metadata.name`, `.version`, and `.resource("relative/path")` expose
+metadata and existing bundled files; resource paths cannot escape the add-on.
+Use `toolkit.lifecycle.add(cleanup)`, `.register(extension_point, handler)` and
+`.timer(timer)` to track cleanup, then call `toolkit.lifecycle.close()` during
+termination. Cleanup is idempotent and reports failures.
+
+For isolated unit tests, `addon_toolkit_testing.fake_nvda()` provides opt-in
+stand-ins for the logger and configuration. Its configuration fake supports
+scalar Boolean, integer and string defaults, not full NVDA validation. It does
+not replace real NVDA integration tests and is not included in `.nvda-addon`
+bundles.
+
+```python
+import sys
+from pathlib import Path
+from addon_toolkit_testing import FakeAddon, fake_nvda
+
+with fake_nvda() as nvda:
+    sys.path.insert(0, str(Path("addon").resolve()))
+    try:
+        from nvda_addon_toolkit import Toolkit
+        toolkit = Toolkit(FakeAddon("myAddon", "1.0", str(Path("addon").resolve())))
+        toolkit.log.info("Started")
+        nvda.log.info.assert_called()
+    finally:
+        sys.path.pop(0)
+```
+
+The updater records the runtime toolkit and test fixtures as separately managed
+components. If their files are modified or missing, or an unowned component
+directory already exists, it preserves that directory and reports a conflict.
+Review and back up local changes before resolving the conflict; `--dry-run`
+previews the update.
 
 In addition, this template includes configuration files for the following tools for use in add-on development and testing (see "additional tools" section for details):
 
@@ -113,6 +252,9 @@ uv.lock
 ```
 To use the Windows build scripts, also copy `build-addon.bat`, `build-addon-menu.bat`, `pyproject.toml`, and `uv.lock`, and install [uv](https://docs.astral.sh/uv/).
 4. Create an `addon` folder inside your new folder. You will put your code in the usual folders for NVDA extensions, under the `addon` folder. For instance: `globalPlugins`, `synthDrivers`, etc.
+   To use the toolkit, also copy `addon/nvda_addon_toolkit` and the development-only
+   `addon_toolkit_testing` directory. Manual copies are not updater-owned and will
+   be reported as conflicts rather than overwritten.
 5. In the `buildVars.py` file, change variable `addon_info` with your add-on's information (name, summary, description, version, author, url, source url, license, and license URL). Also, be sure to carefully set the paths contained in the other variables in that file. If you need to use custom Markdown extensions, original add-on interface language is not English, or include custom braille translations tables, be sure to fil out markdown list, base language variable, and braille tables dictionary, respectively.
 6. Gettext translations must be placed into `addon\locale\<lang>/LC_MESSAGES\nvda.po`.
 7. If you create releases with the GitHub workflow, pushing a tag, update the `changelog.md` file with the release description you want to be displayed in on your GitHub release page.
@@ -205,6 +347,13 @@ The local counter is independent in each checkout. Local versions can therefore 
 CI builds use the version configured in `buildVars.py`. Release tags must match it, with an optional leading `v` (for example, `v1.2.3` for version `1.2.3`); prerelease suffixes must also match. Translation templates remain in the repository root.
 
 On Windows, `build-addon.bat` builds using uv and forwards arguments to SCons, for example `build-addon.bat version=1.2.3` or `build-addon.bat dev=true`. `build-addon-menu.bat` offers an interactive choice of automatic, explicit-version, or date-based development builds. The menu accepts version strings containing letters, digits, dots, underscores, plus signs, and hyphens; use the command-line script for other SCons options. Neither script pauses after finishing. Both scripts synchronize the `build` dependency group, so add any extra tools or Markdown extensions needed for packaging to that group.
+
+`debug=true` enables toolkit diagnostics and writes a `-debug.nvda-addon` bundle
+under `dist/debug/`, separate from release artifacts. A local debug build advances
+the normal version counter; `version=` and CI retain their existing exceptions.
+`dev=true` also enables diagnostics and writes to `dist/debug/`, while retaining
+its date-based version and development channel. Normal bundles explicitly disable
+diagnostics.
 
 
 ### Translation workflow

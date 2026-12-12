@@ -10,6 +10,7 @@ import tomlkit
 
 from .buildVarsSync import mergeBuildvarsFile
 from .pyproject import createPyprojectFromTemplate, fixTomlIndentation
+from .toolkit import RECORD, TEST_SUPPORT, TOOLKIT, record, warn_compatibility
 
 logger = logging.getLogger("syncAddon")
 
@@ -27,7 +28,7 @@ _FILES = (
 	"sconstruct",
 	"style.css",
 )
-_DIRECTORIES = ("site_scons", "syncAddonTool", ".github")
+_DIRECTORIES = ("site_scons", "syncAddonTool", "addon_toolkit_testing", ".github")
 _GENERATED = ("buildVars.py", "pyproject.toml", "changelog.md")
 _SKIP_PARTS = {"__pycache__", "build"}
 
@@ -48,6 +49,16 @@ _QUESTIONS = (
 
 def _template_files(template: Path) -> list[Path]:
 	files = [Path(name) for name in _FILES]
+	toolkit = template / TOOLKIT
+	if not toolkit.is_dir():
+		raise FileNotFoundError(f"Missing toolkit directory: {toolkit}")
+	files.extend(
+		path.relative_to(template)
+		for path in toolkit.rglob("*")
+		if path.is_file()
+		and not any(part in _SKIP_PARTS for part in path.relative_to(toolkit).parts)
+		and path.name != RECORD
+	)
 	for dirname in _DIRECTORIES:
 		root = template / dirname
 		if not root.is_dir():
@@ -55,7 +66,7 @@ def _template_files(template: Path) -> list[Path]:
 		for path in root.rglob("*"):
 			relative = path.relative_to(template)
 			if path.is_file() and not any(part in _SKIP_PARTS for part in relative.parts):
-				if relative.as_posix() != ".github/workflows/tests.yml":
+				if relative.as_posix() != ".github/workflows/tests.yml" and relative != TEST_SUPPORT / RECORD:
 					files.append(relative)
 	for path in (
 		*files,
@@ -126,9 +137,13 @@ def bootstrap(template: Path, target: Path, dryRun: bool = False) -> None:
 	if readmeName is not None and not (target / readmeName).is_file():
 		raise FileExistsError(f"Existing README is not a file: {target / readmeName}")
 	generated = [Path(name) for name in _GENERATED]
+	generated.extend((TOOLKIT / RECORD, TEST_SUPPORT / RECORD))
 	if readmeName is None:
 		generated.append(Path("README.md"))
 	_check_destination(target, files + generated)
+	for component in (TOOLKIT, TEST_SUPPORT):
+		if (target / component).exists() or (target / component).is_symlink():
+			raise FileExistsError(f"Existing toolkit directory is not owned by setup: {target / component}")
 	if (target / "addon").is_symlink() or ((target / "addon").exists() and not (target / "addon").is_dir()):
 		raise FileExistsError(f"Cannot create add-on directory: {target / 'addon'}")
 	if dryRun:
@@ -182,7 +197,18 @@ def bootstrap(template: Path, target: Path, dryRun: bool = False) -> None:
 			encoding="utf-8",
 			newline="\n",
 		)
+		(stage / TOOLKIT).mkdir(parents=True)
+		_ = (stage / TOOLKIT / RECORD).write_text(record(template / TOOLKIT), encoding="utf-8", newline="\n")
+		(stage / TEST_SUPPORT).mkdir(parents=True)
+		_ = (stage / TEST_SUPPORT / RECORD).write_text(
+			record(template / TEST_SUPPORT), encoding="utf-8", newline="\n"
+		)
 		_check_destination(target, files + generated)
+		for component in (TOOLKIT, TEST_SUPPORT):
+			if (target / component).exists() or (target / component).is_symlink():
+				raise FileExistsError(
+					f"Existing toolkit directory is not owned by setup: {target / component}"
+				)
 		createdFiles: list[Path] = []
 		createdDirs: list[Path] = []
 
@@ -220,6 +246,7 @@ def bootstrap(template: Path, target: Path, dryRun: bool = False) -> None:
 					logger.warning("Could not remove incomplete setup directory %s: %s", path, cleanupError)
 			raise
 	logger.info("Setup complete in %s.", target)
+	warn_compatibility(values.get("addon_minimumNVDAVersion"))
 	if missing:
 		logger.warning("Complete these fields later in buildVars.py: %s", ", ".join(missing))
 	logger.warning("Review pyproject.toml, license files and GitHub workflow settings before publishing.")

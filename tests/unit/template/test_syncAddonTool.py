@@ -220,6 +220,30 @@ class TestSyncAddonTool(unittest.TestCase):
 			self.assertTrue(runSynchronization(str(templateDir), str(addonDir), False))
 			self.assertFalse((addonDir / "tests" / ".addon-template-source").exists())
 
+	def testGeneratedPackageMetadataIsProtectedDuringUpdate(self) -> None:
+		with tempfile.TemporaryDirectory() as tempDir:
+			root = Path(tempDir)
+			templateDir = root / "template"
+			addonDir = root / "addonProject"
+			templateDir.mkdir()
+			addonDir.mkdir()
+			for relative in ("nvda_addon_toolkit.egg-info", "nested/other.EGG-INFO"):
+				source = templateDir / relative
+				source.mkdir(parents=True)
+				_ = (source / "PKG-INFO").write_text("template\n", encoding="utf-8")
+			existing = addonDir / "nvda_addon_toolkit.egg-info"
+			existing.mkdir()
+			_ = (existing / "PKG-INFO").write_text("addon\n", encoding="utf-8")
+			_ = (addonDir / "buildVars.py").write_text("addon_info = {}\n", encoding="utf-8")
+			_ = (addonDir / ".addonmergeignore").write_text(
+				"buildVars.py\npyproject.toml\n!*.egg-info/\n",
+				encoding="utf-8",
+			)
+
+			self.assertTrue(runSynchronization(str(templateDir), str(addonDir), False))
+			self.assertEqual((existing / "PKG-INFO").read_text(encoding="utf-8"), "addon\n")
+			self.assertFalse((addonDir / "nested" / "other.EGG-INFO").exists())
+
 	def testNestedAddonIsNotCopiedIntoItself(self) -> None:
 		for relativeTarget in ("scratch", "scratch/nested"):
 			with self.subTest(relativeTarget=relativeTarget), tempfile.TemporaryDirectory() as tempDir:

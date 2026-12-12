@@ -78,6 +78,8 @@ class TestBootstrap(unittest.TestCase):
 			self.assertEqual((target / "readme.md").read_text(encoding="utf-8"), "# Existing documentation\n")
 			self.assertTrue((target / ".git").is_dir())
 			self.assertTrue((target / "addon" / "existing.py").is_file())
+			self.assertTrue((target / "addon" / "nvda_addon_toolkit" / "__init__.py").is_file())
+			self.assertTrue((target / "addon_toolkit_testing" / "__init__.py").is_file())
 			self.assertTrue((target / "manage-addon.bat").is_file())
 			self.assertFalse((target / "tests" / ".addon-template-source").exists())
 			self.assertTrue((target / "site_scons" / "addon_version.py").is_file())
@@ -101,6 +103,7 @@ class TestBootstrap(unittest.TestCase):
 			self.assertEqual(build.returncode, 0, f"{build.stdout}\n{build.stderr}")
 			with zipfile.ZipFile(target / "dist" / "exampleAddon-1.2.4.nvda-addon") as bundle:
 				manifest = bundle.read("manifest.ini").decode("utf-8")
+				self.assertEqual(bundle.read("nvda_addon_toolkit/_build_mode.txt"), b"release\n")
 				self.assertIn("version = 1.2.4", manifest.splitlines())
 				self.assertIn("minimumNVDAVersion = 2023.1", manifest.splitlines())
 

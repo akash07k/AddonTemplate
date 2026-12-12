@@ -29,7 +29,7 @@ def buildArgParser() -> argparse.ArgumentParser:
 	:return: Configured ArgumentParser object.
 	"""
 	parser: argparse.ArgumentParser = argparse.ArgumentParser(
-		description="Set up or update NVDA add-ons using the AddonTemplate.",
+		description="Set up or update NVDA add-ons using NVDA Add-on Toolkit.",
 	)
 	_ = parser.add_argument(
 		"--prompt-target",
@@ -53,7 +53,7 @@ def buildArgParser() -> argparse.ArgumentParser:
 		"--template-dir",
 		dest="templateDir",
 		default=None,
-		help="Path to a local directory containing the NVDA AddonTemplate to use instead of fetching it via Git.",
+		help="Path to a local NVDA Add-on Toolkit checkout to use instead of fetching it via Git.",
 	)
 	_ = parser.add_argument(
 		"-dr",
@@ -210,14 +210,14 @@ def main() -> None:
 		logger.info("Phase 3: Using local template directory: %s", templatePath)
 		if not os.path.exists(os.path.join(templatePath, "buildVars.py")):
 			logger.error(
-				"Provided template directory does not appear to be a valid NVDA AddonTemplate (missing buildVars.py).",
+				"Provided toolkit directory is invalid (missing buildVars.py).",
 			)
 			if sys.stdin.isatty():
 				_ = input("\nPress Enter to exit...")
 			sys.exit(1)
 		syncSuccess: bool = applyTemplate(templatePath)
 	else:
-		logger.info("Phase 3: Fetching AddonTemplate from %s...", TEMPLATE_URL)
+		logger.info("Phase 3: Fetching NVDA Add-on Toolkit from %s...", TEMPLATE_URL)
 		with tempfile.TemporaryDirectory() as tempDir:
 			logger.debug("Cloning template into temporary workspace...")
 			try:

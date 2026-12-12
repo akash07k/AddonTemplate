@@ -161,6 +161,11 @@ class TestSyncAddonToolE2E(unittest.TestCase):
 			)
 			(templatePath / "dist").mkdir()
 			_ = (templatePath / "dist" / "template.nvda-addon").write_text("", encoding="utf-8")
+			(templatePath / "nvda_addon_toolkit.egg-info").mkdir()
+			_ = (templatePath / "nvda_addon_toolkit.egg-info" / "PKG-INFO").write_text(
+				"generated metadata\n",
+				encoding="utf-8",
+			)
 			_ = (addonPath / ".addon-version").write_text("1.2.3\n", encoding="utf-8")
 
 			result: subprocess.CompletedProcess[str] = subprocess.run(
@@ -192,6 +197,7 @@ class TestSyncAddonToolE2E(unittest.TestCase):
 			self.assertFalse((addonPath / ".addon-version.lock").exists())
 			self.assertFalse((addonPath / ".addon-version.pending.tmp").exists())
 			self.assertFalse((addonPath / "dist" / "template.nvda-addon").exists())
+			self.assertFalse((addonPath / "nvda_addon_toolkit.egg-info").exists())
 			self.assertEqual(
 				(addonPath / ".github" / "PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8"),
 				"Add-on PR\n",
