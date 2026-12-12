@@ -108,6 +108,57 @@ class TestAddonBuildVersion(unittest.TestCase):
 		self.assertSuccess(self.build("dev=true"))
 		self.assertEqual((self.root / ".addon-version").read_text().strip(), "0.1.7")
 
+	def test_debug_and_release_bundles_have_isolated_modes(self) -> None:
+		projectRoot = Path(__file__).parents[3]
+		_ = shutil.copytree(
+			projectRoot / "addon" / "nvda_addon_toolkit",
+			self.root / "addon" / "nvda_addon_toolkit",
+			ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+		)
+		self.assertSuccess(self.build("debug=true"))
+		debug = self.root / "dist" / "debug" / "addonTemplate-0.1.1-debug.nvda-addon"
+		with zipfile.ZipFile(debug) as bundle:
+			self.assertEqual(bundle.read("nvda_addon_toolkit/_build_mode.txt"), b"debug\n")
+		self.assertEqual((self.root / ".addon-version").read_text().strip(), "0.1.1")
+		self.assertSuccess(self.build())
+		release = self.root / "dist" / "addonTemplate-0.1.2.nvda-addon"
+		with zipfile.ZipFile(release) as bundle:
+			self.assertEqual(bundle.read("nvda_addon_toolkit/_build_mode.txt"), b"release\n")
+		self.assertFalse((self.root / "addon" / "nvda_addon_toolkit" / "_build_mode.txt").exists())
+		self.assertEqual((self.root / ".addon-version").read_text().strip(), "0.1.2")
+		self.assertEqual(list((self.root / "dist").glob("*-debug.nvda-addon")), [])
+		self.assertSuccess(self.build("dev=true"))
+		dev = [path for path in (self.root / "dist" / "debug").glob("*-debug.nvda-addon") if path != debug]
+		self.assertEqual(len(dev), 1)
+		with zipfile.ZipFile(dev[0]) as bundle:
+			self.assertEqual(bundle.read("nvda_addon_toolkit/_build_mode.txt"), b"debug\n")
+			self.assertIn("updateChannel = dev", bundle.read("manifest.ini").decode("utf-8").splitlines())
+		self.assertEqual((self.root / ".addon-version").read_text().strip(), "0.1.2")
+		self.assertSuccess(self.build("-c", "debug=true"))
+		self.assertTrue(release.exists())
+		self.assertFalse(debug.exists())
+
+	def test_translation_target_includes_toolkit_ui(self) -> None:
+		projectRoot = Path(__file__).parents[3]
+		_ = shutil.copytree(
+			projectRoot / "addon" / "nvda_addon_toolkit",
+			self.root / "addon" / "nvda_addon_toolkit",
+			ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+		)
+		gettextTool = self.root / "site_scons" / "site_tools" / "gettexttool" / "__init__.py"
+		content = gettextTool.read_text(encoding="utf-8")
+		command = 'Action("xgettext " + XGETTEXT_COMMON_ARGS, "Generating pot file $TARGET")'
+		fakeCommand = (
+			'Action(lambda target, source, env: open(str(target[0]), "w").write('
+			'"\\n".join(str(s) for s in source)) and None, "Generating pot file $TARGET")'
+		)
+		self.assertIn(command, content)
+		_ = gettextTool.write_text(content.replace(command, fakeCommand), encoding="utf-8")
+		self.assertSuccess(self.build("pot"))
+		sources = (self.root / "addonTemplate.pot").read_text(encoding="utf-8")
+		self.assertIn("nvda_addon_toolkit", sources)
+		self.assertIn("ui.py", sources)
+
 	def test_local_build_keeps_configured_update_channel(self) -> None:
 		buildVars = self.root / "buildVars.py"
 		content = buildVars.read_text(encoding="utf-8")

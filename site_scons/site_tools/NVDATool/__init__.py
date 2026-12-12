@@ -32,6 +32,7 @@ from .docs import md2html
 
 def generate(env: Environment):
 	env.SetDefault(excludePatterns=tuple())
+	env.SetDefault(buildMode="release")
 
 	addonAction = env.Action(
 		lambda target, source, env: (
@@ -39,6 +40,7 @@ def generate(env: Environment):
 				source[0].abspath,
 				target[0].abspath,
 				env["excludePatterns"],
+				env["buildMode"],
 			)
 			and None
 		),

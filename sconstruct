@@ -77,6 +77,7 @@ vars = Variables()
 vars.Add("version", "The version of this build", buildVars.addon_info["addon_version"])
 vars.Add("versionNumber", "Version number of the form major.minor.patch", "0.0.0", validateVersionNumber)
 vars.Add(BoolVariable("dev", "Whether this is a daily development version", False))
+vars.Add(BoolVariable("debug", "Whether to enable add-on diagnostics", False))
 vars.Add("channel", "Update channel for this build", buildVars.addon_info["addon_updateChannel"])
 
 env = Environment(variables=vars, ENV=os.environ, tools=["gettexttool", "NVDATool"])
@@ -123,8 +124,20 @@ if os.environ.get("CI") and os.environ.get("GITHUB_REF_TYPE") == "tag":
 env.Append(**env["addon_info"])
 
 
-addonFile = env.File("dist/${addon_name}-${addon_version}.nvda-addon")
-addon = env.NVDAAddon(addonFile, env.Dir(addonDir), excludePatterns=buildVars.excludedFiles)
+debugBuild = bool(env["debug"] or env["dev"])
+outputDir = "dist/debug" if debugBuild else "dist"
+suffix = "-debug" if debugBuild else ""
+addonFile = env.File(f"{outputDir}/${{addon_name}}-${{addon_version}}{suffix}.nvda-addon")
+addon = env.NVDAAddon(
+	addonFile,
+	env.Dir(addonDir),
+	excludePatterns=buildVars.excludedFiles,
+	buildMode="debug" if debugBuild else "release",
+)
+env.Depends(addon, env.Value("debug" if debugBuild else "release"))
+for toolkitFile in (addonDir / "nvda_addon_toolkit").rglob("*"):
+	if toolkitFile.is_file():
+		env.Depends(addon, env.File(str(toolkitFile)))
 if autoVersion:
 	env.AlwaysBuild(addon)
 	env.AddPostAction(addon, saveBuiltVersion)
@@ -175,6 +188,11 @@ for mdFile in env.Glob(docsDir / "*/*.md"):
 
 # Pot target
 i18nFiles = expandGlobs(buildVars.i18nSources)
+toolkitUI = addonDir / "nvda_addon_toolkit" / "ui.py"
+if toolkitUI.is_file():
+	toolkitUINode = env.File(str(toolkitUI))
+	if toolkitUINode not in i18nFiles:
+		i18nFiles.append(toolkitUINode)
 gettextvars: dict[str, str] = {
 	"gettext_package_bugs_address": "nvda-translations@groups.io",
 	"gettext_package_name": buildVars.addon_info["addon_name"],
@@ -198,4 +216,6 @@ env.Depends(addon, manifest)
 env.Default(addon)
 env.Clean(addon, [".sconsign.dblite", "addon/doc/" + buildVars.baseLanguage + "/"])
 if not COMMAND_LINE_TARGETS and "version" not in ARGUMENTS and not env["dev"]:
-	env.Clean(addon, env.Glob("dist/${addon_name}-*.nvda-addon"))
+	if not env["debug"]:
+		env.Clean(addon, env.Glob("dist/${addon_name}-*.nvda-addon"))
+	env.Clean(addon, env.Glob("dist/debug/${addon_name}-*-debug.nvda-addon"))

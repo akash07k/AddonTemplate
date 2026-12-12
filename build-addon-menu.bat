@@ -4,14 +4,16 @@ setlocal EnableExtensions DisableDelayedExpansion
 echo 1. Build with the next local version
 echo 2. Build with an explicit version
 echo 3. Build a date-based development version
+echo 4. Build a debug version with the next local version
 echo Q. Quit
 set "build_choice="
 set /P "build_choice=Choose an option: "
 if not defined build_choice goto choice_error
-set build_choice| findstr /R /I /X "build_choice=[123Q]" >nul
+set build_choice| findstr /R /I /X "build_choice=[1234Q]" >nul
 if errorlevel 1 goto choice_error
 if /I "%build_choice%"=="Q" goto quit
 if "%build_choice%"=="3" goto development
+if "%build_choice%"=="4" goto debug
 if "%build_choice%"=="2" goto explicit_version
 goto automatic
 
@@ -21,6 +23,10 @@ exit /b %ERRORLEVEL%
 
 :development
 call "%~dp0build-addon.bat" dev=true
+exit /b %ERRORLEVEL%
+
+:debug
+call "%~dp0build-addon.bat" debug=true
 exit /b %ERRORLEVEL%
 
 :explicit_version
